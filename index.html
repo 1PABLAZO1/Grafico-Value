@@ -1,0 +1,46 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gráficos de empresas</title>
+<style>
+:root{--bg:#0b0f17;--panel:#121826;--line:#232c40;--txt:#e8edf7;--mut:#93a1b8;--acc:#3b82f6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:14px 16px 8px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:19px;margin:0 8px 0 0}.sub{color:var(--mut);font-size:12.5px;width:100%}
+.search{position:relative;flex:1;min-width:210px;max-width:420px}
+input{width:100%;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:10px 12px;font-size:15px}
+.sug{position:absolute;z-index:30;left:0;right:0;top:46px;background:#161e30;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:none}
+.sug div{padding:9px 12px;cursor:pointer}.sug div:hover{background:#1d2942}.sug b{color:#fff}.sug span{color:var(--mut)}
+button{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:9px 13px;cursor:pointer;font-size:14px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#head{padding:4px 16px}.price{font-size:26px;font-weight:700}.name{font-size:18px;font-weight:650}
+.meta{color:var(--mut);font-size:13px}.cagr span{margin-right:14px}.cagr b{color:#7ee2a8}
+#sema{display:flex;gap:8px;flex-wrap:wrap;padding:8px 16px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;background:var(--panel)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.g{background:#2ecc71}.a{background:#f5b041}.r{background:#e74c3c}
+nav{display:flex;gap:8px;overflow-x:auto;padding:8px 16px;scrollbar-width:none}
+nav button{white-space:nowrap}.ranges{margin-left:auto;display:flex;gap:6px}
+main{display:flex;gap:12px;padding:6px 16px 20px}
+#chartwrap{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;position:relative}
+canvas{width:100%;display:block}
+#legend{width:230px;display:flex;flex-direction:column;gap:7px}
+.leg{border:1px solid var(--line);border-left:5px solid #888;border-radius:9px;padding:7px 10px;cursor:pointer;background:var(--panel);font-size:13px}
+.leg b{display:block;font-size:14px}.leg.focus{outline:2px solid var(--acc)}.leg.dim{opacity:.38}
+#tip{position:absolute;pointer-events:none;background:#0d1422ee;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;display:none;z-index:20;max-width:260px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
+.note{color:var(--mut);font-size:12.5px;padding:0 16px 22px}
+@media(max-width:760px){main{flex-direction:column}#legend{width:100%;flex-direction:row;flex-wrap:wrap}.leg{flex:1 1 42%}}
+:fullscreen #chartwrap{background:var(--bg)}
+</style></head><body>
+<header><h1>Gráficos de empresas</h1>
+<div class="search"><input id="q" placeholder="Buscar empresa o ticker…" autocomplete="off"><div class="sug" id="sug"></div></div>
+<div class="search" style="max-width:300px"><input id="q2" placeholder="Comparar con… (opcional)" autocomplete="off"><div class="sug" id="sug2"></div></div>
+<button id="png">Exportar PNG</button><button id="fs">Presentación</button>
+<div class="sub" id="coverage">Cargando…</div></header>
+<div id="head"></div><div id="sema"></div>
+<nav id="tabs"></nav>
+<main><div id="chartwrap"><canvas id="cv" height="520"></canvas><div id="tip"></div><div id="extra"></div></div>
+<aside id="legend"></aside></main>
+<p class="note">Datos: fundamentales de SEC EDGAR (empresas cotizadas en EE. UU. que presentan cuentas en la SEC; series LTM = últimos 12 meses) y precio semanal de Yahoo Finance. El PER es trailing (precio / beneficio LTM), no NTM de analistas. Toca una serie de la leyenda para enfocarla.</p>
+<script src="app.js"></script></body></html>
