@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const COLORS=["#4da3ff","#2ecc71","#f5b041","#e74c3c","#bb8fce","#48c9b0","#f1948a","#f7dc6f","#85c1e9","#82e0aa","#f0b27a","#d7bde2"];
 let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null;
-const TABS=["- Chart","- P&L","- PER","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos"];
+const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos"];
 const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
 function last(arr){for(let i=arr.length-1;i>=0;i--)if(arr[i]!=null)return arr[i];return null}
@@ -13,7 +13,7 @@ function mktcap(c,i){const p=priceAt(c,c.dates[i]),s=c.series.shares[i];return p
 function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)-(c.series.cashst[i]||0)}
 function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0?p/e:null})}
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
-function S(name,pts,fmt,area,log){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log}}
+function S(name,pts,fmt,area,log,dash){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash}}
 function buildPanels(){
   const comps=B?[A,B]:[A], tag=c=>B?" "+c.ticker:"";
   const P=[];
@@ -28,6 +28,15 @@ function buildPanels(){
       series.push(S("P/E trailing"+tag(c),pe,fmtX));
       if(!B&&st.med){series.push(S("High P/E",pe.map(p=>[p[0],st.max]),fmtX),S("Mediana P/E",pe.map(p=>[p[0],st.med]),fmtX),S("Low P/E",pe.map(p=>[p[0],st.min]),fmtX));}
       series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v)));});add("PER (trailing, no NTM)",series);
+  }else if(TAB==="PER vs Chart"){
+    add("Chart · Precio (log)",comps.map(c=>S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true)));
+    const series=[];comps.forEach(c=>{const pe=peSeries(c),st=stats(pe);
+      series.push(S("P/E trailing"+tag(c),pe,fmtX));
+      if(st.med)series.push(S("Mediana P/E"+tag(c),pe.map(p=>[p[0],st.med]),fmtX,false,false,true),
+        S("High P/E"+tag(c),pe.map(p=>[p[0],st.max]),fmtX,false,false,true),
+        S("Low P/E"+tag(c),pe.map(p=>[p[0],st.min]),fmtX,false,false,true));});
+    add("PER trailing (no NTM)",series);
+    add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),c.price.map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
   }else if(TAB==="- Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
     add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtB,true))));
   }else if(TAB==="Balance"){const c=A;
@@ -57,17 +66,40 @@ function buildPanels(){
 function inRange(pts){if(RANGE==="ALL")return pts;const years=+RANGE[0]==1?1:+RANGE.slice(0,-1);
   const lastD=pts.length?pts[pts.length-1][0]:"9999";const cut=new Date(lastD);cut.setFullYear(cut.getFullYear()-years);
   const cs=cut.toISOString().slice(0,10);return pts.filter(p=>p[0]>=cs)}
+function perInfo(){
+  const el=$("perinfo");if(TAB!=="PER vs Chart"){el.innerHTML="";return}
+  const chips=compsInfo().map(c=>{
+    const pe=inRange(peSeries(c)),pr=inRange(c.price),st=stats(pe);
+    const cur=pe.length?pe[pe.length-1][1]:null,price=pr.length?pr[pr.length-1][1]:null;
+    const mx=pr.length?Math.max(...pr.map(p=>p[1])):null,dd=price&&mx?100*(price/mx-1):null;
+    const vsMed=cur&&st.med?100*(cur/st.med-1):null,tag=B?" "+c.ticker:"";
+    const chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
+    return chip("Precio vs máximo"+tag,fmtP(dd))+chip("PER actual"+tag,fmtX(cur))+
+      chip("PER vs mediana"+tag,(vsMed>0?"+":"")+fmtP(vsMed))+chip("Drawdown"+tag,fmtP(dd));
+  }).join("");
+  const pe=peSeries(A),st=stats(pe),cur=pe.length?pe[pe.length-1][1]:null;
+  const pr=A.price,price=pr[pr.length-1][1],mx=Math.max(...pr.map(p=>p[1])),dd=100*(price/mx-1);
+  let frase="";
+  if(cur&&st.med){const rel=cur<st.med*0.9?"por debajo de su mediana histórica":cur>st.med*1.1?"por encima de su mediana histórica":"cerca de su mediana histórica";
+    frase=`${A.ticker} cotiza a ${fmtX(cur)} de PER trailing, ${rel} (${fmtX(st.med)}), con el precio un ${fmtP(Math.abs(dd))} ${dd<0?"por debajo":"en"} su máximo del periodo. Si el precio sube y el PER baja, el beneficio crece más rápido que la cotización; si ambos suben, manda el múltiplo.`}
+  el.innerHTML=`<div class="perchips">${chips}</div>
+  <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> arriba el precio en escala logarítmica y debajo el PER trailing, alineados en el tiempo con el mismo eje y cursor sincronizado; el drawdown va al final. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
+  <p class="note" style="padding:2px 2px 8px">${frase}</p>`;
+}
+function compsInfo(){return B?[A,B]:[A]}
 function draw(){
   buildPanels();renderLegend();
   const cv=$("cv"),wrap=$("chartwrap"),dpr=devicePixelRatio||1;
-  const W=wrap.clientWidth-20,H=TAB==="Balance"?640:520;
+  const W=wrap.clientWidth-20,H=(TAB==="Balance"||TAB==="PER vs Chart")?640:520;
   cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+"px";
   const x=cv.getContext("2d");x.scale(dpr,dpr);x.clearRect(0,0,W,H);
-  $("extra").innerHTML="";
+  $("extra").innerHTML="";perInfo();
   if(TAB==="Tabla"){cv.style.display="none";renderTable();return}
   if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML="<p class='note'>Segmentos: esta versión pública no incluye el desglose por segmento/geografía; la empresa lo presenta en su informe anual en la SEC. El resto de plantillas sí está completo.</p>";return}
   cv.style.display="block";
   const ph=H/PANELS.length;
+  let common=null;
+  if(TAB==="PER vs Chart"){const pr=inRange(A.price);if(pr.length)common=[new Date(pr[0][0]),new Date(pr[pr.length-1][0])]}
   PANELS.forEach((panel,pi)=>{
     const top=pi*ph+22,bot=(pi+1)*ph-24,left=8,right=W-86;
     x.fillStyle="#93a1b8";x.font="12px system-ui";x.fillText(panel.title,left,pi*ph+15);
@@ -78,7 +110,7 @@ function draw(){
     let vals=[];vis.forEach(s=>s._pts.forEach(p=>vals.push(p[1])));
     const log=vis.some(s=>s.log);let mn=Math.min(...vals),mx=Math.max(...vals);
     if(log){mn=Math.max(mn,0.01)}const pad=(mx-mn)*0.08||1;if(!log){mn-=pad;mx+=pad}
-    const dates=all.map(p=>p[0]).sort(),d0=new Date(dates[0]),d1=new Date(dates[dates.length-1]);
+    const dates=all.map(p=>p[0]).sort(),d0=common?common[0]:new Date(dates[0]),d1=common?common[1]:new Date(dates[dates.length-1]);
     const X=d=>left+(right-left)*(new Date(d)-d0)/Math.max(1,(d1-d0));
     const Y=v=>log?bot-(bot-top)*(Math.log(v)-Math.log(mn))/(Math.log(mx)-Math.log(mn)):bot-(bot-top)*(v-mn)/(mx-mn);
     x.strokeStyle="#232c40";x.fillStyle="#93a1b8";x.font="11px system-ui";
@@ -94,8 +126,11 @@ function draw(){
       if(s.area&&s._pts.length){x.save();x.lineTo(X(s._pts[s._pts.length-1][0]),Y(Math.max(0,mn)));x.lineTo(X(s._pts[0][0]),Y(Math.max(0,mn)));x.closePath();
         x.fillStyle=col;x.globalAlpha=dim?0.03:0.20;x.fill();x.restore();x.globalAlpha=dim?0.07:1;
         x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
-      x.stroke();x.globalAlpha=1;
+      x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;
     });
+    if(HOVER&&TAB==="PER vs Chart"){const hx=panel._geom.X(HOVER);
+      x.strokeStyle="#e8edf7";x.globalAlpha=.45;x.setLineDash([4,4]);
+      x.beginPath();x.moveTo(hx,top);x.lineTo(hx,bot);x.stroke();x.setLineDash([]);x.globalAlpha=1}
   });
 }
 function renderLegend(){
@@ -180,11 +215,15 @@ $("cv").addEventListener("pointermove",e=>{
   let best=null,bd=1e18;
   panel.series.forEach(s=>s._pts.forEach(p=>{const dd=Math.abs(X(p[0])-mx);if(dd<bd){bd=dd;best=p[0]}}));
   if(!best)return;
-  const lines=panel.series.map(s=>{const p=s._pts.find(q=>q[0]===best);return p?`${s.name}: <b>${s.fmt(p[1])}</b>`:null}).filter(Boolean);
+  HOVER=best;
+  const near=(s,d)=>{let r=null;for(const p of s._pts){if(p[0]<=d)r=p;else break}return r};
+  const src=TAB==="PER vs Chart"?PANELS.flatMap(p=>p.series):panel.series;
+  const lines=src.map(s=>{const p=near(s,best);return p?`${s.name}: <b>${s.fmt(p[1])}</b>`:null}).filter(Boolean);
+  if(TAB==="PER vs Chart")draw();
   const tip=$("tip");tip.innerHTML=`<b>${best}</b><br>`+lines.join("<br>");
   tip.style.display="block";tip.style.left=Math.min(mx+14,rect.width-270)+"px";tip.style.top=(my+10)+"px";
 });
-$("cv").addEventListener("pointerleave",()=>$("tip").style.display="none");
+$("cv").addEventListener("pointerleave",()=>{$("tip").style.display="none";if(HOVER){HOVER=null;if(TAB==="PER vs Chart")draw()}});
 $("png").onclick=()=>{const a=document.createElement("a");a.download=`${A.ticker}-${TAB.replace(/[^A-Za-z]+/g,"")}.png`;
   a.href=$("cv").toDataURL("image/png");a.click()};
 $("fs").onclick=()=>{const w=$("chartwrap");document.fullscreenElement?document.exitFullscreen():w.requestFullscreen()};
