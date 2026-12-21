@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const COLORS=["#4da3ff","#2ecc71","#f5b041","#e74c3c","#bb8fce","#48c9b0","#f1948a","#f7dc6f","#85c1e9","#82e0aa","#f0b27a","#d7bde2"];
-let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null;
+let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null,SEL=null,DRAG=null;
 const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos"];
 const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
@@ -80,6 +80,68 @@ function perInfo(){
   <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> precio en escala logarítmica (eje izquierdo) y PER trailing actual (eje derecho) superpuestos en el mismo gráfico, con el mismo eje de fechas y cursor sincronizado; el drawdown va debajo. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
   <p class="note" style="padding:2px 2px 8px">${frase}</p>`;
 }
+
+const REF=/^(High|Low|Mediana|Máx\.|Mín\.)/;
+function selSeries(panel){
+  if(!panel||!panel.series.length)return null;
+  const f=FOCUS&&panel.series.find(s=>s.name===FOCUS);
+  return f||panel.series.find(s=>!REF.test(s.name))||panel.series[0];
+}
+function nearestPt(pts,date){
+  let best=null,bd=Infinity;const t=new Date(date).getTime();
+  for(const p of pts){const dd=Math.abs(new Date(p[0]).getTime()-t);if(dd<bd){bd=dd;best=p}}
+  return best;
+}
+function fmtDate(d){
+  const m=["ene","feb","mar","abr","may","jun","jul","ago","sept","oct","nov","dic"];
+  const x=new Date(d+"T00:00:00");return x.getDate()+" "+m[x.getMonth()]+" "+x.getFullYear();
+}
+function fmtSigned(s,v){
+  let r=String(s.fmt(v)).replace(".",",");
+  if(v>0&&!r.startsWith("+"))r="+"+r;
+  return r;
+}
+function selInfo(){
+  if(!SEL)return null;
+  const panel=PANELS[SEL.panel];if(!panel)return null;
+  const s=selSeries(panel);if(!s||!s._pts||!s._pts.length)return null;
+  const p0=nearestPt(s._pts,SEL.d0),p1=nearestPt(s._pts,SEL.d1);
+  if(!p0||!p1)return null;
+  const [a,b]=p0[0]<=p1[0]?[p0,p1]:[p1,p0];
+  const diff=b[1]-a[1],pct=a[1]?100*diff/Math.abs(a[1]):null;
+  const arrow=diff>0?"↑":diff<0?"↓":"→";
+  const pctTxt=pct==null?"":` (${pct>0?"+":""}${pct.toFixed(2).replace(".",",")} %)`;
+  const name=(panel.series.length>1||FOCUS)?s.name+": ":"";
+  return{panel,series:s,a,b,diff,pct,
+    label:`${name}${fmtSigned(s,diff)}${pctTxt} ${arrow}  ${fmtDate(a[0])} – ${fmtDate(b[0])}`};
+}
+function drawSelection(x,panel,pi){
+  if(!SEL||!panel._geom)return;
+  const info=selInfo();if(!info)return;
+  const{left,right,top,bot,X}=panel._geom;
+  const x1=Math.max(left,Math.min(right,X(info.a[0]))),x2=Math.max(left,Math.min(right,X(info.b[0])));
+  if(x2-x1<2)return;
+  const col=info.diff<0?"231,76,60":"46,204,113";
+  x.fillStyle=`rgba(${col},0.20)`;x.fillRect(x1,top,x2-x1,bot-top);
+  x.strokeStyle="rgba(232,237,247,0.75)";x.lineWidth=1;x.setLineDash([4,4]);
+  [x1,x2].forEach(xx=>{x.beginPath();x.moveTo(xx,top);x.lineTo(xx,bot);x.stroke()});
+  x.setLineDash([]);
+  if(pi!==SEL.panel)return;
+  const sc=panel._geom.scOf?panel._geom.scOf(info.series):null;
+  if(sc){x.fillStyle=info.series._col||"#fff";
+    [info.a,info.b].forEach(p=>{x.beginPath();x.arc(X(p[0]),sc.Y(p[1]),4,0,7);x.fill();
+      x.strokeStyle="#0b0f17";x.lineWidth=1.5;x.stroke()});}
+  x.font="600 12.5px system-ui";
+  const tw=x.measureText(info.label).width,pad=10,lw=tw+pad*2,lh=26;
+  let lx=Math.min(Math.max(left,(x1+x2)/2-lw/2),Math.max(left,right-lw));
+  const ly=top+8;
+  x.fillStyle="rgba(13,20,34,0.94)";
+  x.beginPath();
+  if(x.roundRect)x.roundRect(lx,ly,lw,lh,7);else x.rect(lx,ly,lw,lh);
+  x.fill();x.strokeStyle="#2c3a57";x.lineWidth=1;x.stroke();
+  x.fillStyle=info.diff<0?"#ff8a7a":info.diff>0?"#7ee2a8":"#e8edf7";
+  x.fillText(info.label,lx+pad,ly+17);
+}
 function compsInfo(){return B?[A,B]:[A]}
 function draw(){
   buildPanels();renderLegend();
@@ -124,7 +186,7 @@ function draw(){
         x.fillText(scales.L.fmt(vl),6,y+4);x.fillText(scales.R.fmt(vr),right+6,y+4);
       }else x.fillText(panel.series[0].fmt(mn+(mx-mn)*g/4),right+6,y+4)}
     for(let g=0;g<=5;g++){const d=new Date(d0.getTime()+(d1-d0)*g/5);x.fillText(d.getFullYear(),X(d.toISOString().slice(0,10))-12,bot+16)}
-    panel._geom={left,right,top,bot,X};
+    panel._geom={left,right,top,bot,X,scOf,d0,d1};
     panel.series.forEach((s,si)=>{
       const col=COLORS[(PANELS.slice(0,pi).reduce((n,p)=>n+p.series.length,0)+si)%COLORS.length];s._col=col;
       const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.07:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?2.6:1.7;
@@ -135,6 +197,7 @@ function draw(){
         x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
       x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;
     });
+    drawSelection(x,panel,pi);
     if(HOVER&&TAB==="PER vs Chart"){const hx=panel._geom.X(HOVER);
       x.strokeStyle="#e8edf7";x.globalAlpha=.45;x.setLineDash([4,4]);
       x.beginPath();x.moveTo(hx,top);x.lineTo(hx,bot);x.stroke();x.setLineDash([]);x.globalAlpha=1}
@@ -191,7 +254,7 @@ function header(){
 async function load(ticker,slot){
   const r=await fetch(`data/companies/${ticker}.json`);if(!r.ok)return;
   const c=await r.json();if(slot===2)B=c;else{A=c;if(!B||B.ticker===c.ticker)B=null}
-  FOCUS=null;header();draw();
+  FOCUS=null;SEL=null;header();draw();
 }
 function wireSearch(input,sug,slot){
   input.addEventListener("input",()=>{
@@ -208,29 +271,77 @@ function wireSearch(input,sug,slot){
 function tabs(){
   const nav=$("tabs");nav.innerHTML="";
   TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";
-    b.onclick=()=>{TAB=t;FOCUS=null;tabs();draw()};nav.appendChild(b)});
+    b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw()};nav.appendChild(b)});
   const r=document.createElement("span");r.className="ranges";
   ["1Y","5Y","10Y","ALL"].forEach(v=>{const b=document.createElement("button");b.textContent=v;b.className=v===RANGE?"on":"";
-    b.onclick=()=>{RANGE=v;tabs();draw()};r.appendChild(b)});
+    b.onclick=()=>{RANGE=v;SEL=null;tabs();draw()};r.appendChild(b)});
   nav.appendChild(r);
 }
+function panelAt(my,rect){
+  const pi=Math.min(PANELS.length-1,Math.max(0,Math.floor(my/(rect.height/Math.max(1,PANELS.length)))));
+  return{pi,panel:PANELS[pi]};
+}
+function dateAtX(panel,mx){
+  const{left,right,d0,d1}=panel._geom;
+  const t=d0.getTime()+(Math.min(right,Math.max(left,mx))-left)/Math.max(1,right-left)*(d1-d0);
+  return new Date(t).toISOString().slice(0,10);
+}
+$("cv").addEventListener("pointerdown",e=>{
+  if(TAB==="Tabla"||TAB==="Segmentos")return;
+  const rect=e.target.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  const{pi,panel}=panelAt(my,rect);if(!panel||!panel._geom)return;
+  DRAG={id:e.pointerId,pi,x0:mx,y0:my,moved:false,date0:dateAtX(panel,mx)};
+  try{e.target.setPointerCapture(e.pointerId)}catch(_){}
+});
 $("cv").addEventListener("pointermove",e=>{
   const rect=e.target.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
-  const pi=Math.min(PANELS.length-1,Math.floor(my/(rect.height/Math.max(1,PANELS.length))));
-  const panel=PANELS[pi];if(!panel||!panel._geom)return;
+  if(DRAG&&e.pointerId===DRAG.id){
+    if(Math.abs(mx-DRAG.x0)>6)DRAG.moved=true;
+    if(DRAG.moved){
+      const panel=PANELS[DRAG.pi];
+      SEL={panel:DRAG.pi,d0:DRAG.date0,d1:dateAtX(panel,mx)};
+      HOVER=null;$("tip").style.display="none";draw();return;
+    }
+    if(e.pointerType!=="mouse")return;
+  }
+  const{panel}=panelAt(my,rect);if(!panel||!panel._geom)return;
   const{left,right,X}=panel._geom;if(mx<left||mx>right){$("tip").style.display="none";return}
   let best=null,bd=1e18;
   panel.series.forEach(s=>s._pts.forEach(p=>{const dd=Math.abs(X(p[0])-mx);if(dd<bd){bd=dd;best=p[0]}}));
   if(!best)return;
   HOVER=best;
   const near=(s,d)=>{let r=null;for(const p of s._pts){if(p[0]<=d)r=p;else break}return r};
-  const src=TAB==="PER vs Chart"?PANELS.flatMap(p=>p.series):panel.series;
-  const lines=src.map(s=>{const p=near(s,best);return p?`${s.name}: <b>${s.fmt(p[1])}</b>`:null}).filter(Boolean);
-  if(TAB==="PER vs Chart")draw();
-  const tip=$("tip");tip.innerHTML=`<b>${best}</b><br>`+lines.join("<br>");
-  tip.style.display="block";tip.style.left=Math.min(mx+14,rect.width-270)+"px";tip.style.top=(my+10)+"px";
+  let src=TAB==="PER vs Chart"?PANELS.flatMap(p=>p.series):panel.series;
+  if(FOCUS&&src.some(s=>s.name===FOCUS))src=src.filter(s=>s.name===FOCUS);
+  const rows=src.map(s=>{
+    const p=near(s,best);if(!p)return null;
+    const idx=s._pts.indexOf(p),prev=idx>0?s._pts[idx-1]:null;
+    let delta="";
+    if(prev&&prev[1]){const pc=100*(p[1]-prev[1])/Math.abs(prev[1]);
+      if(Math.abs(pc)>=0.005)delta=`<span class="tip-delta ${pc>0?"up":"down"}">${pc>0?"▲":"▼"} ${Math.abs(pc).toFixed(2).replace(".",",")} %</span>`}
+    return `<div class="tip-row" style="--c:${s._col||"#93a1b8"}">
+      <span class="tip-dot"></span>
+      <span class="tip-main"><span class="tip-label">${s.name}</span>
+      <span class="tip-value">${String(s.fmt(p[1])).replace(".",",")}</span></span>${delta}</div>`;
+  }).filter(Boolean);
+  if(TAB==="PER vs Chart"||SEL)draw();
+  const tip=$("tip");
+  tip.innerHTML=`<div class="tip-head">${fmtDate(best)}</div><div class="tip-rows${rows.length>6?" wide":""}">${rows.join("")}</div>`;
+  tip.style.display="block";
+  const tw=tip.offsetWidth||260,th=tip.offsetHeight||120;
+  tip.style.left=Math.max(4,Math.min(mx+16,rect.width-tw-8))+"px";
+  tip.style.top=Math.max(4,Math.min(my+14,rect.height-th-8))+"px";
 });
-$("cv").addEventListener("pointerleave",()=>{$("tip").style.display="none";if(HOVER){HOVER=null;if(TAB==="PER vs Chart")draw()}});
+function endDrag(e,cancelled){
+  if(!DRAG||e.pointerId!==DRAG.id)return;
+  const wasMoved=DRAG.moved;DRAG=null;
+  if(cancelled){if(wasMoved){SEL=null;draw()}return}
+  if(!wasMoved&&SEL){SEL=null;draw()}
+}
+$("cv").addEventListener("pointerup",e=>endDrag(e,false));
+$("cv").addEventListener("pointercancel",e=>endDrag(e,true));
+$("cv").addEventListener("pointerleave",()=>{if(DRAG)return;$("tip").style.display="none";if(HOVER){HOVER=null;if(TAB==="PER vs Chart")draw()}});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&SEL){SEL=null;draw()}});
 $("png").onclick=()=>{const a=document.createElement("a");a.download=`${A.ticker}-${TAB.replace(/[^A-Za-z]+/g,"")}.png`;
   a.href=$("cv").toDataURL("image/png");a.click()};
 $("fs").onclick=()=>{const w=$("chartwrap");document.fullscreenElement?document.exitFullscreen():w.requestFullscreen()};
