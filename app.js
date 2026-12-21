@@ -30,11 +30,8 @@ function buildPanels(){
       series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v)));});add("PER (trailing, no NTM)",series);
   }else if(TAB==="PER vs Chart"){
     add("Chart · Precio (log)",comps.map(c=>S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true)));
-    const series=[];comps.forEach(c=>{const pe=peSeries(c),st=stats(pe);
-      series.push(S("P/E trailing"+tag(c),pe,fmtX));
-      if(st.med)series.push(S("Mediana P/E"+tag(c),pe.map(p=>[p[0],st.med]),fmtX,false,false,true),
-        S("High P/E"+tag(c),pe.map(p=>[p[0],st.max]),fmtX,false,false,true),
-        S("Low P/E"+tag(c),pe.map(p=>[p[0],st.min]),fmtX,false,false,true));});
+    const series=[];comps.forEach(c=>{const pe=peSeries(c);
+      series.push(S("P/E trailing"+tag(c),pe,fmtX));});
     add("PER trailing (no NTM)",series);
     add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),c.price.map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
   }else if(TAB==="- Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
@@ -69,19 +66,16 @@ function inRange(pts){if(RANGE==="ALL")return pts;const years=+RANGE[0]==1?1:+RA
 function perInfo(){
   const el=$("perinfo");if(TAB!=="PER vs Chart"){el.innerHTML="";return}
   const chips=compsInfo().map(c=>{
-    const pe=inRange(peSeries(c)),pr=inRange(c.price),st=stats(pe);
+    const pe=inRange(peSeries(c)),pr=inRange(c.price);
     const cur=pe.length?pe[pe.length-1][1]:null,price=pr.length?pr[pr.length-1][1]:null;
     const mx=pr.length?Math.max(...pr.map(p=>p[1])):null,dd=price&&mx?100*(price/mx-1):null;
-    const vsMed=cur&&st.med?100*(cur/st.med-1):null,tag=B?" "+c.ticker:"";
+    const tag=B?" "+c.ticker:"";
     const chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
-    return chip("Precio vs máximo"+tag,fmtP(dd))+chip("PER actual"+tag,fmtX(cur))+
-      chip("PER vs mediana"+tag,(vsMed>0?"+":"")+fmtP(vsMed))+chip("Drawdown"+tag,fmtP(dd));
+    return chip("PER actual"+tag,fmtX(cur))+chip("Drawdown"+tag,fmtP(dd));
   }).join("");
-  const pe=peSeries(A),st=stats(pe),cur=pe.length?pe[pe.length-1][1]:null;
-  const pr=A.price,price=pr[pr.length-1][1],mx=Math.max(...pr.map(p=>p[1])),dd=100*(price/mx-1);
+  const pe=peSeries(A),cur=pe.length?pe[pe.length-1][1]:null;
   let frase="";
-  if(cur&&st.med){const rel=cur<st.med*0.9?"por debajo de su mediana histórica":cur>st.med*1.1?"por encima de su mediana histórica":"cerca de su mediana histórica";
-    frase=`${A.ticker} cotiza a ${fmtX(cur)} de PER trailing, ${rel} (${fmtX(st.med)}), con el precio un ${fmtP(Math.abs(dd))} ${dd<0?"por debajo":"en"} su máximo del periodo. Si el precio sube y el PER baja, el beneficio crece más rápido que la cotización; si ambos suben, manda el múltiplo.`}
+  if(cur){frase=`${A.ticker} cotiza a ${fmtX(cur)} de PER trailing. Si el precio sube y el PER baja, el beneficio crece más rápido que la cotización; si ambos suben, manda el múltiplo.`}
   el.innerHTML=`<div class="perchips">${chips}</div>
   <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> arriba el precio en escala logarítmica y debajo el PER trailing, alineados en el tiempo con el mismo eje y cursor sincronizado; el drawdown va al final. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
   <p class="note" style="padding:2px 2px 8px">${frase}</p>`;
