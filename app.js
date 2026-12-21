@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const COLORS=["#4da3ff","#2ecc71","#f5b041","#e74c3c","#bb8fce","#48c9b0","#f1948a","#f7dc6f","#85c1e9","#82e0aa","#f0b27a","#d7bde2"];
-let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null,SEL=null,DRAG=null;
+let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null,SEL=null,DRAG=null,REF_DATE=null;
 const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos"];
 const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
@@ -16,6 +16,7 @@ function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)ret
 function S(name,pts,fmt,area,log,dash,axis,col){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash,axis:axis||"L",col:col||null}}
 function buildPanels(){
   const comps=B?[A,B]:[A], tag=c=>B?" "+c.ticker:"";
+  REF_DATE=comps.map(c=>c.price[c.price.length-1][0]).sort().pop();
   const P=[];
   const add=(title,series)=>P.push({title,series});
   if(TAB==="- Chart"){
@@ -65,16 +66,29 @@ function buildPanels(){
   }
   PANELS=P;
 }
-function inRange(pts){
-  if(RANGE==="ALL"||!pts.length)return pts;
-  const lastD=pts[pts.length-1][0],cut=new Date(lastD+"T00:00:00");
+function rangeCut(){
+  if(RANGE==="ALL"||!REF_DATE)return null;
+  const cut=new Date(REF_DATE+"T00:00:00");
   if(RANGE==="YTD")cut.setMonth(0,1);
   else if(RANGE.endsWith("M"))cut.setMonth(cut.getMonth()-parseInt(RANGE));
   else cut.setFullYear(cut.getFullYear()-parseInt(RANGE));
+  return cut;
+}
+function inRange(pts){
+  if(RANGE==="ALL"||!pts.length)return pts;
+  // Ancla común (último precio), no el último punto de cada serie: una serie
+  // antigua sin datos recientes no debe arrastrar el eje años atrás.
+  const cut=rangeCut();if(!cut)return pts;
   const cs=cut.toISOString().slice(0,10);
   const out=pts.filter(p=>p[0]>=cs);
-  // Rangos cortos con datos trimestrales: al menos los 2 últimos puntos para poder dibujar/medir.
-  return out.length>=2?out:pts.slice(-2);
+  if(!out.length){
+    // Fundamentales trimestrales con retraso: si la serie es reciente, últimos 2 puntos.
+    const lastD=pts[pts.length-1][0];
+    return (new Date(REF_DATE)-new Date(lastD))<270*864e5?pts.slice(-2):[];
+  }
+  // Rangos cortos con datos trimestrales: incluye el punto anterior para dibujar.
+  if(out.length===1){const i=pts.indexOf(out[0]);if(i>0)return[pts[i-1],out[0]]}
+  return out;
 }
 function perInfo(){
   const el=$("perinfo");if(TAB!=="PER vs Chart"){el.innerHTML="";return}
@@ -249,7 +263,8 @@ function draw(){
     }else scales.L=scaleFor(vis);
     const scOf=s=>panel.dual&&s.axis==="R"?scales.R:scales.L;
     const {mn,mx,log}=scales.L;const Y=scales.L.Y;
-    const dates=all.map(p=>p[0]).sort(),d0=common?common[0]:new Date(dates[0]),d1=common?common[1]:new Date(dates[dates.length-1]);
+    const dates=all.map(p=>p[0]).sort(),rc=rangeCut();
+    const d0=common?common[0]:(rc?new Date(Math.min(rc,new Date(dates[0]))):new Date(dates[0])),d1=common?common[1]:(rc?new Date(REF_DATE):new Date(dates[dates.length-1]));
     const X=d=>left+(right-left)*(new Date(d)-d0)/Math.max(1,(d1-d0));
     x.strokeStyle="#232c40";x.fillStyle="#93a1b8";x.font="11px system-ui";
     for(let g=0;g<=4;g++){const y=bot-(bot-top)*g/4;x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.35;x.stroke();x.globalAlpha=1;
@@ -260,8 +275,14 @@ function draw(){
         x.fillStyle="#c9d4e8";x.fillText(scales.L.fmt(vl),right+82,y+4);
         x.fillStyle="#93a1b8";
       }else if(!panel.series.some(s=>s.area))x.fillText(panel.series[0].fmt(mn+(mx-mn)*g/4),right+6,y+4)}
-    for(let g=0;g<=5;g++){const d=new Date(d0.getTime()+(d1-d0)*g/5);x.fillText(d.getFullYear(),X(d.toISOString().slice(0,10))-12,bot+16)}
+    // Eje X adaptativo: meses en rangos cortos y años sin repetir en rangos largos.
+    const spanDays=(d1-d0)/864e5,mon=["ene","feb","mar","abr","may","jun","jul","ago","sept","oct","nov","dic"];
+    const tickLabel=d=>spanDays<=400?mon[d.getMonth()]+" "+String(d.getFullYear()).slice(2):String(d.getFullYear());
+    const seenTick=new Set();
+    for(let g=0;g<=5;g++){const d=new Date(d0.getTime()+(d1-d0)*g/5),lab=tickLabel(d);if(seenTick.has(lab))continue;seenTick.add(lab);
+      const tx=Math.min(right-18,Math.max(left,X(d.toISOString().slice(0,10))-14));x.fillText(lab,tx,bot+16)}
     panel._geom={left,right,top,bot,X,scOf,d0,d1};
+    x.save();x.beginPath();x.rect(left,top,right-left,bot-top);x.clip();
     panel.series.forEach((s,si)=>{
       const col=s.col||COLORS[(PANELS.slice(0,pi).reduce((n,p)=>n+p.series.length,0)+si)%COLORS.length];s._col=col;
       const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.07:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?2.4:(panel.dual?1.4:1.5);
@@ -272,6 +293,7 @@ function draw(){
         x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
       x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;
     });
+    x.restore();
     drawSelection(x,panel,pi);drawValueBoxes(x,panel,top,bot,right);
     if(HOVER&&TAB==="PER vs Chart"){const hx=panel._geom.X(HOVER);
       x.strokeStyle="#e8edf7";x.globalAlpha=.45;x.setLineDash([4,4]);
