@@ -179,7 +179,9 @@ function drawValueBoxes(x,panel,top,bot,right){
   if(!panel._geom)return;
   const isArea=panel.series.some(s=>s.area);
   if(!panel.dual&&!isArea)return;
-  const vis=panel.series.filter(s=>(!FOCUS||s.name===FOCUS)&&s._pts&&s._pts.length);
+  // Enfocar no cambia escala ni dominio: se conservan todas las cajas y
+  // solo se destaca la serie pinchada atenuando las demás.
+  const vis=panel.series.filter(s=>s._pts&&s._pts.length);
   const groups={};
   vis.forEach(s=>{
     const colKey=panel.dual?(s.axis==="R"?"R":"L"):"L";
@@ -219,14 +221,18 @@ function drawValueBoxes(x,panel,top,bot,right){
         x.strokeStyle=col;x.globalAlpha=.55;x.lineWidth=1;
         x.beginPath();x.moveTo(right+1,it.y0);x.lineTo(bx,it.y);x.stroke();x.globalAlpha=1;
       }
+      const dimBox=FOCUS&&it.s.name!==FOCUS,focusBox=FOCUS===it.s.name;
+      x.globalAlpha=dimBox?0.28:1;
       x.fillStyle=col;x.beginPath();
       if(x.roundRect)x.roundRect(bx,it.y-bh/2,bw,bh,4);else x.rect(bx,it.y-bh/2,bw,bh);
       x.fill();
-      x.fillStyle=boxTextCol(col);x.font="700 10px system-ui";
+      if(focusBox){x.strokeStyle="#ffffff";x.lineWidth=1.6;x.stroke()}
+      x.fillStyle=boxTextCol(col);x.font=(focusBox?"800 ":"700 ")+"10px system-ui";
       let label=it.label;
       while(label.length>4&&x.measureText(label).width>bw-10)label=label.slice(0,-2);
       if(label!==it.label)label=label.slice(0,-1)+"…";
       x.fillText(label,bx+5,it.y+3.5);
+      x.globalAlpha=1;
     });
   });
 }
@@ -248,8 +254,9 @@ function draw(){
     x.fillStyle="#93a1b8";x.font="12px system-ui";x.fillText(panel.title,left,pi*ph+15);
     let all=[];panel.series.forEach(s=>{s._pts=inRange(s.pts);all=all.concat(s._pts)});
     if(!all.length){x.fillText("Sin datos",left,top+20);return}
-    const focused=FOCUS&&panel.series.some(s=>s.name===FOCUS);
-    const vis=focused?panel.series.filter(s=>s.name===FOCUS):panel.series;
+    // Sin zoom al enfocar: la escala siempre se calcula con todas las
+    // series del panel, igual que en «Ver todo».
+    const vis=panel.series;
     const scaleFor=list=>{
       let vals=[];list.forEach(s=>s._pts.forEach(p=>vals.push(p[1])));
       const log=list.some(s=>s.log);let mn=Math.min(...vals),mx=Math.max(...vals);
@@ -285,13 +292,14 @@ function draw(){
     x.save();x.beginPath();x.rect(left,top,right-left,bot-top);x.clip();
     panel.series.forEach((s,si)=>{
       const col=s.col||COLORS[(PANELS.slice(0,pi).reduce((n,p)=>n+p.series.length,0)+si)%COLORS.length];s._col=col;
-      const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.07:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?2.4:(panel.dual?1.4:1.5);
+      const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.10:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?3.2:(panel.dual?1.4:1.5);
+      x.shadowColor=FOCUS===s.name?col:"transparent";x.shadowBlur=FOCUS===s.name?7:0;
       x.beginPath();let started=false;
       const sc=scOf(s);s._pts.forEach(p=>{const px=X(p[0]),py=sc.Y(p[1]);if(!started){x.moveTo(px,py);started=true}else x.lineTo(px,py)});
       if(s.area&&s._pts.length){x.save();x.lineTo(X(s._pts[s._pts.length-1][0]),Y(Math.max(0,mn)));x.lineTo(X(s._pts[0][0]),Y(Math.max(0,mn)));x.closePath();
-        x.fillStyle=col;x.globalAlpha=dim?0.02:0.15;x.fill();x.restore();x.globalAlpha=dim?0.07:1;
+        x.fillStyle=col;x.globalAlpha=dim?0.02:(FOCUS===s.name?0.24:0.15);x.fill();x.restore();x.globalAlpha=dim?0.10:1;
         x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
-      x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;
+      x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;x.shadowBlur=0;x.shadowColor="transparent";
     });
     x.restore();
     drawSelection(x,panel,pi);drawValueBoxes(x,panel,top,bot,right);
