@@ -2,7 +2,10 @@
 const $=id=>document.getElementById(id);
 const COLORS=["#4da3ff","#2ecc71","#f5b041","#e74c3c","#bb8fce","#48c9b0","#f1948a","#f7dc6f","#85c1e9","#82e0aa","#f0b27a","#d7bde2"];
 let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null,SEL=null,DRAG=null,REF_DATE=null;
-const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos"];
+const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
+let RANK_SORT="score";
+const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
+const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Ranking calidad","Segmentos"];
 const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
 function last(arr){for(let i=arr.length-1;i>=0;i--)if(arr[i]!=null)return arr[i];return null}
@@ -14,6 +17,34 @@ function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)
 function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0?p/e:null})}
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
 function S(name,pts,fmt,area,log,dash,axis,col){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash,axis:axis||"L",col:col||null}}
+
+function earningsOf(c){
+  if(Array.isArray(c.earnings)&&c.earnings.length)
+    return c.earnings.filter(e=>e&&e.date).map(e=>({date:e.date,period:e.period||e.date,rev:e.rev_q,eps:e.eps_q,kind:"Resultados (presentación SEC)"}));
+  // Datos anteriores a earnings: solo consta el cierre de trimestre y valores LTM.
+  const out=[];
+  c.dates.forEach((d,i)=>{const rev=c.series.rev[i],eps=c.series.eps[i];
+    if(rev!=null&&eps!=null)out.push({date:d,period:d,rev,eps,kind:"Cierre de trimestre (LTM)"})});
+  return out;
+}
+function approxForwardPE(c){
+  const e=earningsOf(c).filter(x=>x.eps!=null&&x.kind.startsWith("Resultados"));
+  if(!e.length)return null;
+  const q=e[e.length-1].eps,price=c.price.length?c.price[c.price.length-1][1]:null;
+  return price&&q>0?{pe:price/(q*4),q,period:e[e.length-1].period}:null;
+}
+function quality(c){
+  const s=c.series,lastV=k=>last(s[k]);
+  const roic=(lastV("ebit")!=null&&((lastV("debt")||0)+(lastV("equity")||0)))?
+    100*lastV("ebit")/((lastV("debt")||0)+(lastV("equity")||0)):null;
+  const mf=lastV("rev")&&lastV("fcf")!=null?100*lastV("fcf")/lastV("rev"):null;
+  const ebitda=lastV("ebitda");
+  const nd=ebitda?((lastV("debt")||0)-(lastV("cashst")||0))/ebitda:null;
+  const growth=cagr(c,"rev",5);
+  const cap=(v,lo,hi)=>v==null?null:Math.max(0,Math.min(100,100*(v-lo)/(hi-lo)));
+  const parts=[cap(roic,0,35),cap(mf,-5,30),nd==null?null:100-cap(nd,-1,4),cap(growth,-5,20)].filter(v=>v!=null);
+  return{ticker:c.ticker,name:c.name,roic,mf,nd,growth,score:parts.length?parts.reduce((a,b)=>a+b,0)/parts.length:null};
+}
 function buildPanels(){
   const comps=B?[A,B]:[A], tag=c=>B?" "+c.ticker:"";
   REF_DATE=comps.map(c=>c.price[c.price.length-1][0]).sort().pop();
@@ -91,21 +122,26 @@ function inRange(pts){
   return out;
 }
 function perInfo(){
-  const el=$("perinfo");if(TAB!=="PER vs Chart"){el.innerHTML="";return}
+  const el=$("perinfo");if(TAB!=="PER vs Chart"&&TAB!=="- PER"){el.innerHTML="";return}
   const chips=compsInfo().map(c=>{
     const pe=inRange(peSeries(c)),pr=inRange(c.price);
     const cur=pe.length?pe[pe.length-1][1]:null,price=pr.length?pr[pr.length-1][1]:null;
     const mx=pr.length?Math.max(...pr.map(p=>p[1])):null,dd=price&&mx?100*(price/mx-1):null;
     const tag=B?" "+c.ticker:"";
     const chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
-    return chip("PER actual"+tag,fmtX(cur))+chip("Drawdown"+tag,fmtP(dd));
+    const ap=approxForwardPE(c);
+    return chip("PER actual"+tag,fmtX(cur))+(TAB==="PER vs Chart"?chip("Drawdown"+tag,fmtP(dd)):"")+
+      chip("PER forward aprox."+tag,ap?fmtX(ap.pe):"sin consenso");
   }).join("");
   const pe=peSeries(A),cur=pe.length?pe[pe.length-1][1]:null;
   let frase="";
   if(cur){frase=`${A.ticker} cotiza a ${fmtX(cur)} de PER trailing. Si el precio sube y el PER baja, el beneficio crece más rápido que la cotización; si ambos suben, manda el múltiplo.`}
-  el.innerHTML=`<div class="perchips">${chips}</div>
+  const apA=approxForwardPE(A);
+  const apTxt=apA?`PER forward aproximado ${fmtX(apA.pe)}: precio / (EPS del último trimestre ${fmtDate(apA.period)} × 4). No es consenso de analistas.`:
+    "Sin consenso de analistas en la fuente gratuita: no se inventa un PER forward. Cuando los datos incluyan el EPS trimestral presentado, se mostrará una aproximación anualizándolo.";
+  el.innerHTML=`<div class="perchips">${chips}</div><p class="note" style="padding:2px 2px 4px">${apTxt}</p>`+(TAB==="- PER"?"":`
   <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> precio en blanco (escala logarítmica) y PER trailing actual en naranja superpuestos, con doble eje a la derecha en el mismo gráfico, con el mismo eje de fechas y cursor sincronizado; el drawdown va debajo. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
-  <p class="note" style="padding:2px 2px 8px">${frase}</p>`;
+  <p class="note" style="padding:2px 2px 8px">${frase}</p>`);
 }
 
 const REF=/^(High|Low|Mediana|Máx\.|Mín\.)/;
@@ -236,6 +272,42 @@ function drawValueBoxes(x,panel,top,bot,right){
     });
   });
 }
+
+function drawEarnings(x,panel,pi){
+  panel._earnings=[];
+  if(pi!==0||TAB==="Tabla"||TAB==="Segmentos"||TAB==="Ranking calidad"||!panel._geom)return;
+  const{left,right,bot,X,d0,d1}=panel._geom;
+  compsInfo().forEach((c,ci)=>{
+    const col=ci?"#f7c948":"#e8edf7";
+    earningsOf(c).forEach(e=>{
+      const d=new Date(e.date+"T00:00:00");if(d<d0||d>d1)return;
+      const px=X(e.date);if(px<left||px>right)return;
+      panel._earnings.push({x:px,...e,ticker:c.ticker});
+      x.save();x.fillStyle=col;x.strokeStyle="#0b0f17";x.lineWidth=1;
+      x.beginPath();x.moveTo(px,bot-7);x.lineTo(px+4,bot-2);x.lineTo(px,bot+3);x.lineTo(px-4,bot-2);x.closePath();x.fill();x.stroke();x.restore();
+    });
+  });
+}
+async function renderRanking(){
+  const fav=favs();
+  let tickers=fav.length?fav:Object.keys(CACHE);
+  const rows=[];
+  for(const t of tickers){
+    let c=CACHE[t];
+    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=await r.json();CACHE[t]=c}}catch(_){}}
+    if(c)rows.push(quality(c));
+  }
+  const key={score:"score",roic:"roic",mf:"mf",nd:"nd",growth:"growth"}[RANK_SORT];
+  rows.sort((a,b)=>RANK_SORT==="nd"?(a.nd??1e9)-(b.nd??1e9):(b[key]??-1e9)-(a[key]??-1e9));
+  const btn=(k,n)=>`<button data-rank="${k}" class="${RANK_SORT===k?"on":""}">${n}</button>`;
+  let h=`<p class="note" style="padding:4px 2px">${fav.length?"Ranking de tus favoritos (guardados en este navegador).":"Aún no hay favoritos: ranking de empresas abiertas en esta sesión. Marca ☆ Favorito para fijar las tuyas."} Puntuación 0-100 con ROIC, margen FCF, deuda neta/EBITDA y crecimiento de ingresos 5a; pulsa una columna para ordenar.</p>
+  <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC")}${btn("mf","Margen FCF")}${btn("nd","Deuda neta/EBITDA")}${btn("growth","Crecimiento 5a")}</div>`;
+  if(!rows.length)h+="<p class='note'>Sin empresas para clasificar todavía.</p>";
+  else h+=`<div class="tblwrap"><table><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC</th><th>Margen FCF</th><th>Deuda neta/EBITDA</th><th>Ingresos CAGR 5a</th></tr>`+
+    rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${r.name}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</table></div>";
+  $("extra").innerHTML=h;$("legend").innerHTML="";
+  $("extra").querySelectorAll("[data-rank]").forEach(b=>b.onclick=()=>{RANK_SORT=b.dataset.rank;renderRanking()});
+}
 function draw(){
   buildPanels();renderLegend();
   const cv=$("cv"),wrap=$("chartwrap"),dpr=devicePixelRatio||1;
@@ -244,6 +316,7 @@ function draw(){
   const x=cv.getContext("2d");x.scale(dpr,dpr);x.clearRect(0,0,W,H);
   $("extra").innerHTML="";perInfo();
   if(TAB==="Tabla"){cv.style.display="none";renderTable();return}
+  if(TAB==="Ranking calidad"){cv.style.display="none";renderRanking();return}
   if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML="<p class='note'>Segmentos: esta versión pública no incluye el desglose por segmento/geografía; la empresa lo presenta en su informe anual en la SEC. El resto de plantillas sí está completo.</p>";return}
   cv.style.display="block";
   const ph=H/PANELS.length;
@@ -302,7 +375,7 @@ function draw(){
       x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;x.shadowBlur=0;x.shadowColor="transparent";
     });
     x.restore();
-    drawSelection(x,panel,pi);drawValueBoxes(x,panel,top,bot,right);
+    drawEarnings(x,panel,pi);drawSelection(x,panel,pi);drawValueBoxes(x,panel,top,bot,right);
     if(HOVER&&TAB==="PER vs Chart"){const hx=panel._geom.X(HOVER);
       x.strokeStyle="#e8edf7";x.globalAlpha=.45;x.setLineDash([4,4]);
       x.beginPath();x.moveTo(hx,top);x.lineTo(hx,bot);x.stroke();x.setLineDash([]);x.globalAlpha=1}
@@ -355,23 +428,59 @@ function header(){
     chip("Margen FCF",mf,fmtP,mf==null?"a":mf>15?"g":mf>5?"a":"r")+
     chip("ROIC",roic,fmtP,roic>15?"g":roic>8?"a":"r")+
     chip("Acciones 5a",dil,fmtP,dil==null?"a":dil<0?"g":dil<5?"a":"r");
+  const isFav=favs().includes(A.ticker);
+  $("fav").textContent=isFav?"★ Favorito":"☆ Favorito";$("fav").classList.toggle("on",isFav);
+  const notes=LS.get("gv-notes",{});
+  $("notes").innerHTML=`<div class="notehead">Mi tesis sobre ${A.ticker} (guardada solo en este navegador)</div>
+    <textarea id="notetext" placeholder="Tesis corta: por qué la sigo, qué vigilar, precio/PER que me interesa…"></textarea>`;
+  const ta=$("notetext");ta.value=notes[A.ticker]||"";
+  ta.addEventListener("input",()=>{const n=LS.get("gv-notes",{});n[A.ticker]=ta.value;LS.set("gv-notes",n)});
 }
 async function load(ticker,slot){
-  const r=await fetch(`data/companies/${ticker}.json`);if(!r.ok)return;
-  const c=await r.json();if(slot===2)B=c;else{A=c;if(!B||B.ticker===c.ticker)B=null}
+  let c=CACHE[ticker];
+  if(!c){const r=await fetch(`data/companies/${ticker}.json`);if(!r.ok)return;c=await r.json();CACHE[ticker]=c}
+  if(slot===2)B=c;else{A=c;if(!B||B.ticker===c.ticker)B=null}
+  const rec=[ticker,...recents().filter(t=>t!==ticker)].slice(0,8);LS.set("gv-recents",rec);
   FOCUS=null;SEL=null;header();draw();
 }
 function wireSearch(input,sug,slot){
-  input.addEventListener("input",()=>{
+  let items=[],sel=-1;
+  const nameOf=t=>(INDEX.find(c=>c.ticker===t)||{}).name||"";
+  function render(list){
+    items=list;sel=list.length?0:-1;
+    let lastGroup="";
+    sug.innerHTML=list.map((c,i)=>{
+      const head=c.group&&c.group!==lastGroup?`<div class="sughead">${c.group}</div>`:"";lastGroup=c.group||lastGroup;
+      return head+`<div data-i="${i}" class="${i===sel?"sel":""}">${favs().includes(c.ticker)?'<span class="star">★</span> ':""}<b>${c.ticker}</b> <span>${c.name}</span></div>`;
+    }).join("");
+    sug.style.display=list.length?"block":"none";
+    sug.querySelectorAll("[data-i]").forEach(d=>d.onclick=()=>pick(items[+d.dataset.i]));
+  }
+  function pick(c){if(!c)return;input.value=c.ticker;sug.style.display="none";load(c.ticker,slot)}
+  function show(){
     const q=input.value.trim().toLowerCase();
-    if(q.length<1){sug.style.display="none";return}
-    const hits=INDEX.filter(c=>c.ticker.toLowerCase().includes(q)||c.name.toLowerCase().includes(q)).slice(0,8);
-    sug.innerHTML=hits.map(c=>`<div data-t="${c.ticker}"><b>${c.ticker}</b> <span>${c.name}</span></div>`).join("");
-    sug.style.display=hits.length?"block":"none";
-    sug.querySelectorAll("div").forEach(d=>d.onclick=()=>{input.value=d.dataset.t;sug.style.display="none";load(d.dataset.t,slot)});
+    if(!q){
+      const f=favs().map(t=>({ticker:t,name:nameOf(t),group:"Favoritos"}));
+      const r=recents().filter(t=>!favs().includes(t)).map(t=>({ticker:t,name:nameOf(t),group:"Recientes"}));
+      render([...f,...r].slice(0,10));return;
+    }
+    const rank=c=>c.ticker.toLowerCase()===q?0:c.ticker.toLowerCase().startsWith(q)?1:
+      c.name.toLowerCase().startsWith(q)?2:3;
+    const hits=INDEX.filter(c=>c.ticker.toLowerCase().includes(q)||c.name.toLowerCase().includes(q))
+      .sort((a,b)=>rank(a)-rank(b)||a.ticker.localeCompare(b.ticker)).slice(0,8);
+    render(hits);
+  }
+  input.addEventListener("input",show);
+  input.addEventListener("focus",show);
+  input.addEventListener("keydown",e=>{
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();
+      if(!items.length)show();
+      sel=Math.max(0,Math.min(items.length-1,sel+(e.key==="ArrowDown"?1:-1)));
+      sug.querySelectorAll("[data-i]").forEach(d=>d.classList.toggle("sel",+d.dataset.i===sel));
+    }else if(e.key==="Enter"){e.preventDefault();pick(items[sel]||items[0])}
+    else if(e.key==="Escape")sug.style.display="none";
   });
-  input.addEventListener("keydown",e=>{if(e.key==="Enter"){const t=input.value.trim().toUpperCase();
-    if(INDEX.some(c=>c.ticker===t)){sug.style.display="none";load(t,slot)}}});
+  document.addEventListener("click",e=>{if(!sug.contains(e.target)&&e.target!==input)sug.style.display="none"});
 }
 function tabs(){
   const nav=$("tabs");nav.innerHTML="";
@@ -422,6 +531,10 @@ function showTip(panel,mx,my,date){
       <span class="tip-main"><span class="tip-label">${s.name}</span>
       <span class="tip-value">${String(s.fmt(p[1])).replace(".",",")}</span></span>${delta}</div>`;
   }).filter(Boolean);
+  const earn=(panel._earnings||[]).filter(e=>Math.abs(e.x-mx)<=9);
+  earn.forEach(e=>rows.push(`<div class="tip-row" style="--c:#f7c948"><span class="tip-dot"></span>
+    <span class="tip-main"><span class="tip-label">${e.kind} ${e.ticker} · ${fmtDate(e.period)}</span>
+    <span class="tip-value">Ing. ${e.rev==null?"—":fmtB(e.rev)} · EPS ${e.eps==null?"—":"$"+fmtN(e.eps)}</span></span></div>`));
   const tip=$("tip");
   tip.innerHTML=`<div class="tip-head">${fmtDate(best)}</div><div class="tip-rows${rows.length>6&&rect.width>620?" wide":""}">${rows.join("")}</div>`;
   tip.style.display="block";
@@ -475,6 +588,9 @@ $("cv").addEventListener("pointerup",e=>endDrag(e,false));
 $("cv").addEventListener("pointercancel",e=>endDrag(e,true));
 $("cv").addEventListener("pointerleave",()=>{if(DRAG)return;$("tip").style.display="none";if(HOVER){HOVER=null;if(TAB==="PER vs Chart")draw()}});
 addEventListener("keydown",e=>{if(e.key==="Escape"&&SEL){SEL=null;draw()}});
+$("fav").onclick=()=>{if(!A)return;let f=favs();
+  f=f.includes(A.ticker)?f.filter(t=>t!==A.ticker):[A.ticker,...f];LS.set("gv-favs",f);header();
+  if(TAB==="Ranking calidad")draw()};
 $("png").onclick=()=>{const a=document.createElement("a");a.download=`${A.ticker}-${TAB.replace(/[^A-Za-z]+/g,"")}.png`;
   a.href=$("cv").toDataURL("image/png");a.click()};
 $("fs").onclick=()=>{const w=$("chartwrap");document.fullscreenElement?document.exitFullscreen():w.requestFullscreen()};

@@ -64,7 +64,7 @@ CONCEPTS = {  # clave: (tipo, [conceptos us-gaap en orden de preferencia])
 
 def parse(d): return datetime.strptime(d, "%Y-%m-%d").date()
 
-def series_from_facts(facts, concepts, kind):
+def series_from_facts(facts, concepts, kind, return_quarters=False):
     rows_all=[]
     for tax in ("us-gaap","dei"):
         for concept in concepts:
@@ -72,14 +72,15 @@ def series_from_facts(facts, concepts, kind):
             if not node: continue
             for u in ("USD","shares","USD/shares"):
                 if u in node.get("units",{}): rows_all += node["units"][u]; break
-    if not rows_all: return {}
+    if not rows_all: return ({}, {}) if return_quarters else {}
     if kind=="inst":
         best={}
         for r in rows_all:
             if r.get("form") not in ("10-Q","10-K","20-F","40-F"): continue
             e=r["end"]
             if e not in best or r.get("filed","")>best[e].get("filed",""): best[e]=r
-        return {e:r["val"] for e,r in best.items()}
+        out={e:r["val"] for e,r in best.items()}
+        return (out, {}) if return_quarters else out
     # Flujo: los estados de caja vienen acumulados YTD; derivar trimestre restando
     # el acumulado anterior con el mismo inicio de ejercicio. P&L viene trimestral.
     by_start={}
@@ -107,6 +108,9 @@ def series_from_facts(facts, concepts, kind):
         w=ends[i-3:i+1]
         if (parse(w[-1])-parse(w[0])).days<=400:
             out[w[-1]]=sum(quarters[e][0] for e in w)
+    if return_quarters:
+        # Trimestre suelto + fecha de presentación (filed) del 10-Q/10-K.
+        return out, {e:{"val":quarters[e][0],"filed":quarters[e][1]} for e in ends}
     return out
 
 def price_series(ticker):
@@ -142,6 +146,17 @@ def main():
         except Exception as e:
             print(f"[{i+1}/{len(tickers)}] {t}: SEC falló {e}"); continue
         series = {k: series_from_facts(facts, cs, kind) for k, (kind, cs) in CONCEPTS.items()}
+        # Marcas de resultados: ingresos/EPS del trimestre y fecha filed SEC.
+        _, rev_q = series_from_facts(facts, CONCEPTS["rev"][1], "ltm", return_quarters=True)
+        _, eps_q = series_from_facts(facts, CONCEPTS["eps"][1], "ltm", return_quarters=True)
+        earnings = []
+        for period in sorted(set(rev_q) | set(eps_q)):
+            if period < "2005-01-01": continue
+            filed = max([d[period]["filed"] for d in (rev_q, eps_q) if period in d and d[period].get("filed")], default="")
+            if not filed: continue
+            earnings.append({"date": filed, "period": period,
+                             "rev_q": rev_q.get(period, {}).get("val"),
+                             "eps_q": eps_q.get(period, {}).get("val")})
         dates = sorted(set().union(*[set(s) for s in series.values()])) if series else []
         dates = [d for d in dates if d >= "2005-01-01"]
         cols = {k: [ (round(s[d], 4) if d in s else None) for d in dates] for k, s in series.items()}
@@ -160,6 +175,7 @@ def main():
             ebitda.append(col("ebit")[j] + col("da")[j] if col("ebit")[j] is not None and col("da")[j] is not None else None)
         cols.update(debt=debt, cashst=cashst, fcf=fcf, wc=wc, netwc=netwc, ebitda=ebitda)
         payload = {"ticker": t, "name": info["title"], "dates": dates, "series": cols,
+                   "earnings": earnings,
                    "price": price_series(t), "updated": date.today().isoformat()}
         (DATA / "companies" / f"{t}.json").write_text(json.dumps(payload, separators=(",", ":")))
         index.append({"ticker": t, "name": info["title"]}); ok += 1
