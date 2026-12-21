@@ -22,9 +22,9 @@ function buildPanels(){
     if(B){const start=comps.map(c=>c.price[0][0]).sort().pop();
       add("Precio (base 100)",comps.map(c=>{const base=priceAt(c,start);return S(c.ticker,c.price.filter(p=>p[0]>=start).map(p=>[p[0],100*p[1]/base]),fmtN)}));
     }else{add("Precio",[S("Precio",A.price,v=>"$"+fmtN(v),false,true)]);
-      let peak=0;add("Drawdown",[S("Drawdown %",A.price.map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)]);}
+      let peak=0;add("Drawdown",[S("Drawdown %",inRange(A.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)]);}
   }else if(TAB==="- P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtB,true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtB,true)]));
-  }else if(TAB==="- PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(pe);
+  }else if(TAB==="- PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
       series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
       series.push(S("P/E trailing"+tag(c),pe,fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));
       if(!B&&st.med){series.push(
@@ -37,7 +37,7 @@ function buildPanels(){
       series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
       series.push(S("P/E trailing"+tag(c),peSeries(c),fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));});
     P.push({title:"Precio + PER trailing actual superpuestos",series,dual:true});
-    add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),c.price.map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
+    add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
   }else if(TAB==="- Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
     const cfCol={cfo:"#3b82f6",fcf:"#22c55e",acq:"#f2f5fa",net:"#f59e0b",repurchase:"#f7dc6f",divs:"#bb8fce",sbc:"#e74c3c",capex:"#8a94a6"};
     add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtB,true,false,false,"L",cfCol[k]))));
@@ -54,7 +54,7 @@ function buildPanels(){
   }else if(TAB==="Valoración"){const series=[];comps.forEach(c=>{
       const evE=zip(c,null,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebitda[i]>0?e/cc.series.ebitda[i]:null});
       series.push(S("EV/EBITDA"+tag(c),evE,fmtX));
-      if(!B){const st=stats(evE);if(st.med)series.push(S("Máx. EV/EBITDA",evE.map(p=>[p[0],st.max]),fmtX,false,false,true,"L","#e74c3c"),S("Mediana EV/EBITDA",evE.map(p=>[p[0],st.med]),fmtX,false,false,true,"L","#8a94a6"),S("Mín. EV/EBITDA",evE.map(p=>[p[0],st.min]),fmtX,false,false,true,"L","#2ecc71"));}
+      if(!B){const st=stats(inRange(evE));if(st.med)series.push(S("Máx. EV/EBITDA",evE.map(p=>[p[0],st.max]),fmtX,false,false,true,"L","#e74c3c"),S("Mediana EV/EBITDA",evE.map(p=>[p[0],st.med]),fmtX,false,false,true,"L","#8a94a6"),S("Mín. EV/EBITDA",evE.map(p=>[p[0],st.min]),fmtX,false,false,true,"L","#2ecc71"));}
       series.push(S("FCF yield %"+tag(c),zip(c,null,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.fcf[i]!=null?100*cc.series.fcf[i]/m:null}),fmtP));
       series.push(S("Rentabilidad dividendo %"+tag(c),zip(c,null,(cc,i)=>{const p=priceAt(cc,cc.dates[i]);return p&&cc.series.dps[i]!=null?100*cc.series.dps[i]/p:null}),fmtP));});
     add("Valoración",series);
@@ -65,9 +65,17 @@ function buildPanels(){
   }
   PANELS=P;
 }
-function inRange(pts){if(RANGE==="ALL")return pts;const years=+RANGE[0]==1?1:+RANGE.slice(0,-1);
-  const lastD=pts.length?pts[pts.length-1][0]:"9999";const cut=new Date(lastD);cut.setFullYear(cut.getFullYear()-years);
-  const cs=cut.toISOString().slice(0,10);return pts.filter(p=>p[0]>=cs)}
+function inRange(pts){
+  if(RANGE==="ALL"||!pts.length)return pts;
+  const lastD=pts[pts.length-1][0],cut=new Date(lastD+"T00:00:00");
+  if(RANGE==="YTD")cut.setMonth(0,1);
+  else if(RANGE.endsWith("M"))cut.setMonth(cut.getMonth()-parseInt(RANGE));
+  else cut.setFullYear(cut.getFullYear()-parseInt(RANGE));
+  const cs=cut.toISOString().slice(0,10);
+  const out=pts.filter(p=>p[0]>=cs);
+  // Rangos cortos con datos trimestrales: al menos los 2 últimos puntos para poder dibujar/medir.
+  return out.length>=2?out:pts.slice(-2);
+}
 function perInfo(){
   const el=$("perinfo");if(TAB!=="PER vs Chart"){el.innerHTML="";return}
   const chips=compsInfo().map(c=>{
@@ -340,8 +348,8 @@ function tabs(){
   TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";
     b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw()};nav.appendChild(b)});
   const r=document.createElement("span");r.className="ranges";
-  ["1Y","5Y","10Y","ALL"].forEach(v=>{const b=document.createElement("button");b.textContent=v;b.className=v===RANGE?"on":"";
-    b.onclick=()=>{RANGE=v;SEL=null;tabs();draw()};r.appendChild(b)});
+  [["1M","1M"],["3M","3M"],["6M","6M"],["YTD","YTD"],["1A","1A"],["3A","3A"],["5A","5A"],["10A","10A"],["ALL","Histórico"]].forEach(([v,label])=>{const b=document.createElement("button");b.textContent=label;b.className=v===RANGE?"on":"";b.title=v==="ALL"?"Histórico completo":"Último "+label;
+    b.onclick=()=>{RANGE=v;SEL=null;$("tip").style.display="none";tabs();draw()};r.appendChild(b)});
   nav.appendChild(r);
 }
 function panelAt(my,rect){
