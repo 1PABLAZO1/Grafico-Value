@@ -13,7 +13,7 @@ input{width:100%;background:var(--panel);border:1px solid var(--line);color:var(
 button{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:9px 13px;cursor:pointer;font-size:14px}
 button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 #head{padding:4px 16px}.price{font-size:26px;font-weight:700}.name{font-size:18px;font-weight:650}
-.meta{color:var(--mut);font-size:13px}.cagr span{margin-right:14px}.cagr b{color:#7ee2a8}
+.meta{color:var(--mut);font-size:13px}.desc{color:#c3cede;font-size:13.5px;line-height:1.45;max-width:820px;margin:3px 0 5px}.desc .src{color:var(--mut);font-size:12px}.desc button{padding:1px 7px;font-size:12px;border-radius:999px;margin-left:6px}.desc .full{margin-top:6px;color:var(--mut);font-size:13px}.cagr span{margin-right:14px}.cagr b{color:#7ee2a8}
 #perinfo .perchips{display:flex;gap:8px;flex-wrap:wrap;padding:2px 2px 4px}
 #sema{display:flex;gap:8px;flex-wrap:wrap;padding:8px 16px}
 .chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;background:var(--panel)}
@@ -57,5 +57,5 @@ td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
 <nav id="tabs"></nav>
 <main><div id="chartwrap"><div id="perinfo"></div><canvas id="cv" height="520"></canvas><div id="tip"></div><div id="extra"></div></div>
 <aside id="legend"></aside></main>
-<p class="note">Datos: fundamentales de SEC EDGAR (empresas cotizadas en EE. UU. que presentan cuentas en la SEC; series LTM = últimos 12 meses) y precio semanal de Yahoo Finance. El PER es trailing (precio / beneficio LTM), no NTM de analistas: sin consenso gratuito fiable, el PER «forward» mostrado es solo una aproximación anualizando el último trimestre cuando ese dato está disponible. Los rombos marcan resultados (fecha de presentación SEC cuando está en los datos; si no, cierre de trimestre) y al pasar por encima se ven ingresos y EPS. Favoritos, recientes y notas se guardan solo en este navegador. Toca una serie de la leyenda para enfocarla. Arrastra sobre el gráfico para medir la variación de un tramo; toca sin arrastrar o pulsa Esc para quitar la selección.</p>
-<script src="app.js?v=20261221-mejoras-134910"></script></body></html>
+<p class="note">Datos: fundamentales de SEC EDGAR (empresas cotizadas en EE. UU. que presentan cuentas en la SEC; series LTM = últimos 12 meses) y precio semanal de Yahoo Finance. El PER es trailing (precio / beneficio LTM), no NTM de analistas: sin consenso gratuito fiable, el PER «forward» mostrado es solo una aproximación anualizando el último trimestre cuando ese dato está disponible. Los rombos marcan resultados (fecha de presentación SEC cuando está en los datos; si no, cierre de trimestre) y al pasar por encima se ven ingresos y EPS. La descripción bajo el nombre resume sector e industria de Yahoo Finance (respaldo SEC EDGAR) y «Ver más» muestra la descripción original de la fuente, en inglés. Favoritos, recientes y notas se guardan solo en este navegador. Toca una serie de la leyenda para enfocarla. Arrastra sobre el gráfico para medir la variación de un tramo; toca sin arrastrar o pulsa Esc para quitar la selección.</p>
+<script src="app.js?v=20261221-descripcion"></script></body></html>

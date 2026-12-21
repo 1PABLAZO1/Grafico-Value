@@ -2,7 +2,7 @@
 """Descarga fundamentales SEC EDGAR + precio Yahoo y genera JSON por empresa.
 Uso: python3 scripts/fetch_data.py [--limit N] [--tickers ACN,MSFT]
 Respeta SEC: User-Agent identificable y <=5 peticiones/segundo."""
-import argparse, json, os, re, sys, time, urllib.request
+import argparse, http.cookiejar, json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -113,6 +113,48 @@ def series_from_facts(facts, concepts, kind, return_quarters=False):
         return out, {e:{"val":quarters[e][0],"filed":quarters[e][1]} for e in ends}
     return out
 
+_yahoo = {"opener": None, "crumb": None}
+def yahoo_profile(ticker):
+    """Perfil Yahoo (sector/industria/descripción); {} si falla, sin romper la descarga."""
+    try:
+        if _yahoo["opener"] is None:
+            cj = http.cookiejar.CookieJar()
+            _yahoo["opener"] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+            try:
+                _yahoo["opener"].open(urllib.request.Request("https://fc.yahoo.com", headers={"User-Agent": "Mozilla/5.0"}), timeout=20)
+            except Exception:
+                pass
+            req = urllib.request.Request("https://query1.finance.yahoo.com/v1/test/getcrumb", headers={"User-Agent": "Mozilla/5.0"})
+            with _yahoo["opener"].open(req, timeout=20) as r:
+                _yahoo["crumb"] = r.read().decode("utf-8", "ignore").strip()
+        sym = ticker
+        url = (f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{sym}"
+               f"?modules=assetProfile&crumb={urllib.parse.quote(_yahoo['crumb'])}")
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with _yahoo["opener"].open(req, timeout=30) as r:
+            j = json.loads(r.read())
+        a = j["quoteSummary"]["result"][0]["assetProfile"]
+        out = {"sector": a.get("sector") or "", "industry": a.get("industry") or "",
+               "employees": a.get("fullTimeEmployees"), "website": a.get("website") or "",
+               "country": a.get("country") or "", "description_en": (a.get("longBusinessSummary") or "").strip(),
+               "source": "Yahoo Finance"}
+        return {k: v for k, v in out.items() if v not in ("", None)}
+    except Exception as e:
+        print(f"  perfil Yahoo {ticker} falló: {e}", file=sys.stderr); return {}
+
+def sec_profile(cik):
+    """Respaldo SEC: descripción SIC, bolsa y sede, sin inventar actividad."""
+    try:
+        j = json.loads(get(f"https://data.sec.gov/submissions/CIK{cik}.json"))
+        addr = (j.get("addresses") or {}).get("business") or {}
+        out = {"industry": j.get("sicDescription") or "", "exchange": (j.get("exchanges") or [""])[0],
+               "country": addr.get("stateOrCountryDescription") or "", "website": j.get("website") or "",
+               "description_en": (j.get("description") or "").strip(), "source": "SEC EDGAR"}
+        return {k: v for k, v in out.items() if v not in ("", None)}
+    except Exception as e:
+        print(f"  perfil SEC {cik} falló: {e}", file=sys.stderr); return {}
+
+
 def price_series(ticker):
     sym = ticker.replace("-", ".") if ticker in ("BRK-B","BF-B") else ticker
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=25y&interval=1wk"
@@ -174,7 +216,13 @@ def main():
                          if col("ca")[j] is not None and col("cl")[j] is not None else None)
             ebitda.append(col("ebit")[j] + col("da")[j] if col("ebit")[j] is not None and col("da")[j] is not None else None)
         cols.update(debt=debt, cashst=cashst, fcf=fcf, wc=wc, netwc=netwc, ebitda=ebitda)
-        payload = {"ticker": t, "name": info["title"], "dates": dates, "series": cols,
+        profile = yahoo_profile(t) or sec_profile(cik)
+        if not profile:  # reutiliza el perfil anterior si hoy fallan las fuentes
+            try:
+                profile = json.loads((DATA / "companies" / f"{t}.json").read_text()).get("profile") or {}
+            except Exception:
+                profile = {}
+        payload = {"ticker": t, "name": info["title"], "profile": profile, "dates": dates, "series": cols,
                    "earnings": earnings,
                    "price": price_series(t), "updated": date.today().isoformat()}
         (DATA / "companies" / f"{t}.json").write_text(json.dumps(payload, separators=(",", ":")))

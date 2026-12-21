@@ -409,12 +409,33 @@ function cagr(comp,key,years){const s=comp.series[key],dates=comp.dates;let li=-
   const target=new Date(dates[li]);target.setFullYear(target.getFullYear()-years);
   let bi=-1,bd=1e18;dates.forEach((d,i)=>{if(s[i]!=null){const dd=Math.abs(new Date(d)-target);if(dd<bd){bd=dd;bi=i}}});
   if(bi<0||s[bi]<=0||s[li]<=0)return null;return 100*(Math.pow(s[li]/s[bi],1/years)-1)}
+
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SECTORES={"Technology":"tecnología","Financial Services":"servicios financieros","Healthcare":"salud","Consumer Cyclical":"consumo discrecional","Consumer Defensive":"consumo defensivo","Communication Services":"servicios de comunicación","Industrials":"industria","Energy":"energía","Basic Materials":"materiales básicos","Real Estate":"inmobiliario","Utilities":"servicios públicos"};
+const INDUSTRIAS={"Information Technology Services":"servicios de tecnología de la información","Software - Infrastructure":"software de infraestructura","Software - Application":"software de aplicaciones","Semiconductors":"semiconductores","Semiconductor Equipment & Materials":"equipos y materiales para semiconductores","Consumer Electronics":"electrónica de consumo","Internet Content & Information":"contenido e información en internet","Internet Retail":"comercio minorista en internet","Banks - Diversified":"banca diversificada","Banks - Regional":"banca regional","Insurance - Diversified":"seguros diversificados","Asset Management":"gestión de activos","Capital Markets":"mercados de capitales","Credit Services":"servicios de crédito","Drug Manufacturers - General":"fabricantes de medicamentos","Biotechnology":"biotecnología","Medical Devices":"dispositivos médicos","Health Care Plans":"seguros y planes de salud","Oil & Gas Integrated":"petróleo y gas integrados","Oil & Gas E&P":"exploración y producción de petróleo y gas","Aerospace & Defense":"aeroespacial y defensa","Auto Manufacturers":"fabricantes de automóviles","Restaurants":"restaurantes","Beverages - Non-Alcoholic":"bebidas sin alcohol","Beverages - Wineries & Distilleries":"vino y destilerías","Household & Personal Products":"productos del hogar y personales","Discount Stores":"tiendas de descuento","Home Improvement Retail":"bricolaje y mejoras del hogar","Airlines":"aerolíneas","Railroads":"ferrocarriles","Specialty Retail":"comercio minorista especializado","Entertainment":"entretenimiento","Telecom Services":"servicios de telecomunicaciones","Utilities - Regulated Electric":"electricidad regulada","REIT - Industrial":"inmobiliario industrial (REIT)","REIT - Retail":"inmobiliario comercial (REIT)","Chemicals":"química","Steel":"acero","Gold":"oro","Packaged Foods":"alimentos envasados","Tobacco":"tabaco","Diagnostics & Research":"diagnóstico e investigación","Medical Instruments & Supplies":"instrumentos y suministros médicos","Farm & Heavy Construction Machinery":"maquinaria agrícola y de construcción","Industrial Machinery":"maquinaria industrial","Electrical Equipment & Parts":"equipos y componentes eléctricos","Conglomerates":"conglomerados","Travel Services":"servicios de viaje","Lodging":"hoteles y alojamiento","Apparel Retail":"comercio minorista de ropa","Footwear & Accessories":"calzado y accesorios","Grocery Stores":"supermercados","Building Materials":"materiales de construcción","Waste Management":"gestión de residuos","Staffing & Employment Services":"servicios de empleo","Consulting Services":"servicios de consultoría","Electronic Components":"componentes electrónicos","Computer Hardware":"hardware informático","Communication Equipment":"equipos de comunicación","Solar":"energía solar","Auto Parts":"componentes de automóvil","Residential Construction":"construcción residencial","Engineering & Construction":"ingeniería y construcción","Specialty Chemicals":"química especializada","Agricultural Inputs":"insumos agrícolas","Oil & Gas Midstream":"transporte y almacenamiento de petróleo y gas","Oil & Gas Refining & Marketing":"refino y comercialización de petróleo y gas","Insurance - Property & Casualty":"seguros de daños","Insurance - Life":"seguros de vida","Financial Data & Stock Exchanges":"datos financieros y bolsas","Mortgage Finance":"financiación hipotecaria","Shell Companies":"sociedades pantalla"};
+function descripcion(){
+  const pr=A.profile||{};
+  const sector=SECTORES[pr.sector]||pr.sector, industria=INDUSTRIAS[pr.industry]||pr.industry;
+  if(!sector&&!industria&&!pr.description_en)
+    return `<div class="desc">Descripción aún no disponible en los datos; se añadirá en la próxima actualización diaria.</div>`;
+  let txt="";
+  if(industria&&sector)txt=`Empresa de ${industria}, dentro del sector de ${sector}.`;
+  else if(industria)txt=`Empresa de ${industria}.`;
+  else if(sector)txt=`Empresa del sector de ${sector}.`;
+  if(pr.employees)txt+=` Empleados: ${Number(pr.employees).toLocaleString("es-ES")}.`;
+  const PAISES={"United States":"Estados Unidos","Ireland":"Irlanda","United Kingdom":"Reino Unido","Canada":"Canadá","Netherlands":"Países Bajos","Switzerland":"Suiza","Germany":"Alemania","France":"Francia","Spain":"España","Bermuda":"Bermudas","Cayman Islands":"Islas Caimán","China":"China","Japan":"Japón","India":"India","Israel":"Israel","Australia":"Australia","Brazil":"Brasil","Mexico":"México"};
+  if(pr.country)txt+=` País según la fuente: ${PAISES[pr.country]||pr.country}.`;
+  const fuente=pr.source?` <span class="src">Fuente: ${esc(pr.source)}.</span>`:"";
+  const mas=pr.description_en?`<button id="descmore" type="button">Ver más</button><div class="full" id="descfull" hidden>${esc(pr.description_en)}</div>`:"";
+  return `<div class="desc">${esc(txt)}${fuente}${mas}</div>`;
+}
 function header(){
   const p=A.price[A.price.length-1];
-  $("head").innerHTML=`<div class="name">${A.name} <span class="meta">${A.ticker}${B?" · vs "+B.ticker:""}</span></div>
+  $("head").innerHTML=`<div class="name">${esc(A.name)} <span class="meta">${A.ticker}${B?" · vs "+B.ticker:""}</span></div>${descripcion()}
   <div class="price">$${p?p[1].toFixed(2):"—"} <span class="meta">${p?p[0]:""}</span></div>
   <div class="cagr meta"><span>Ingresos 5a <b>${fmtP(cagr(A,"rev",5))}</b></span><span>Ingresos 10a <b>${fmtP(cagr(A,"rev",10))}</b></span>
   <span>Beneficio 5a <b>${fmtP(cagr(A,"net",5))}</b></span><span>Beneficio 10a <b>${fmtP(cagr(A,"net",10))}</b></span></div>`;
+  const dm=$("descmore");if(dm)dm.onclick=()=>{const f=$("descfull");f.hidden=!f.hidden;dm.textContent=f.hidden?"Ver más":"Ver menos"};
   const i=A.dates.length-1, s=A.series;
   const nd=s.ebitda[i]?((last(s.debt)||0)-(last(s.cashst)||0))/last(s.ebitda):null;
   const cov=last(s.interest)?last(s.ebit)/last(s.interest):null;
