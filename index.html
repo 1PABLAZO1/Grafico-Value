@@ -21,13 +21,13 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .g{background:#2ecc71}.a{background:#f5b041}.r{background:#e74c3c}
 nav{display:flex;gap:8px;overflow-x:auto;padding:8px 16px;scrollbar-width:none}
 nav button{white-space:nowrap}.ranges{margin-left:auto;display:flex;gap:6px}
-main{display:flex;gap:12px;padding:6px 16px 20px}
+main{display:flex;gap:12px;padding:6px 16px 20px;max-width:100vw}
 #chartwrap{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;position:relative}
 canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
-#legend{width:230px;display:flex;flex-direction:column;gap:7px}
-.leg{border:1px solid var(--line);border-left:5px solid #888;border-radius:9px;padding:7px 10px;cursor:pointer;background:var(--panel);font-size:13px}
+#legend{width:230px;flex:0 1 230px;min-width:0;display:flex;flex-direction:column;gap:7px}
+.leg{border:1px solid var(--line);border-left:5px solid #888;border-radius:9px;padding:7px 10px;cursor:pointer;background:var(--panel);font-size:13px;min-width:0;overflow-wrap:anywhere}
 .leg b{display:block;font-size:14px}.leg.focus{outline:2px solid var(--acc)}.leg.dim{opacity:.38}
-#tip{position:absolute;pointer-events:none;background:rgba(10,16,28,.96);border:1px solid #2c3a57;border-radius:12px;padding:10px 12px 8px;display:none;z-index:20;box-shadow:0 14px 34px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.4);backdrop-filter:blur(6px);min-width:190px;max-width:min(92vw,340px)}
+#tip{position:absolute;pointer-events:none;max-height:calc(100% - 12px);overflow:hidden;background:rgba(10,16,28,.96);border:1px solid #2c3a57;border-radius:12px;padding:10px 12px 8px;display:none;z-index:20;box-shadow:0 14px 34px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.4);backdrop-filter:blur(6px);min-width:min(190px,86vw);max-width:min(86vw,340px)}
 .tip-head{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);padding-bottom:7px;margin-bottom:2px;border-bottom:1px solid #22304d}
 .tip-rows{display:flex;flex-direction:column}
 .tip-rows.wide{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
@@ -42,7 +42,8 @@ canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
 table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
 .note{color:var(--mut);font-size:12.5px;padding:0 16px 22px}
-@media(max-width:760px){main{flex-direction:column}#legend{width:100%;flex-direction:row;flex-wrap:wrap}.leg{flex:1 1 42%}}
+@media(max-width:900px){main{flex-direction:column}#legend{width:100%;flex:none;flex-direction:row;flex-wrap:wrap}.leg{flex:1 1 42%}}
+@media(max-width:520px){main{padding:6px 8px 16px}header,#head,#sema,nav{padding-left:8px;padding-right:8px}.tip-value{font-size:14px}.tip-rows.wide{grid-template-columns:1fr}}
 :fullscreen #chartwrap{background:var(--bg)}
 </style></head><body>
 <header><h1>Gráficos de empresas</h1>

@@ -167,24 +167,44 @@ function drawValueBoxes(x,panel,top,bot,right){
     if(/^High/.test(s.name))label="H "+label;
     else if(/^Mediana/.test(s.name))label="Med "+label;
     else if(/^Low/.test(s.name))label="L "+label;
-    (groups[colKey]=groups[colKey]||[]).push({s,y,label});
+    (groups[colKey]=groups[colKey]||[]).push({s,y0:y,y,label});
   });
+  const W=x.canvas.clientWidth||right+180;
   Object.entries(groups).forEach(([key,items])=>{
-    const bw=panel.dual?70:84,bh=18;
-    const bx=panel.dual?(key==="R"?right+6:right+82):right+6;
+    const bw=panel.dual?66:80,bh=17,gap=3,step=bh+gap;
+    let bx=panel.dual?(key==="R"?right+5:right+76):right+5;
+    bx=Math.min(bx,Math.max(right+2,W-bw-4));
     items.sort((a,b)=>a.y-b.y);
-    items.forEach((it,i)=>{it.y=Math.max(top+bh/2,Math.min(bot-bh/2,it.y));
-      if(i&&it.y-items[i-1].y<bh+2)it.y=items[i-1].y+bh+2;});
-    for(let i=items.length-1;i>=0;i--){items[i].y=Math.min(items[i].y,bot-bh/2);
-      if(i<items.length-1&&items[i+1].y-items[i].y<bh+2)items[i].y=items[i+1].y-bh-2;}
+    const lo=top+bh/2,hi=bot-bh/2;
+    items.forEach(it=>it.y=Math.max(lo,Math.min(hi,it.y)));
+    for(let pass=0;pass<12;pass++){
+      for(let i=1;i<items.length;i++)
+        if(items[i].y-items[i-1].y<step)items[i].y=items[i-1].y+step;
+      if(items.length&&items[items.length-1].y>hi){
+        items[items.length-1].y=hi;
+        for(let i=items.length-2;i>=0;i--)
+          if(items[i+1].y-items[i].y<step)items[i].y=items[i+1].y-step;
+      }
+      if(items.length&&items[0].y<lo){
+        items[0].y=lo;
+        for(let i=1;i<items.length;i++)
+          if(items[i].y-items[i-1].y<step)items[i].y=items[i-1].y+step;
+      }
+    }
     items.forEach(it=>{
       const col=it.s._col||"#8a94a6";
+      if(Math.abs(it.y-it.y0)>2){
+        x.strokeStyle=col;x.globalAlpha=.55;x.lineWidth=1;
+        x.beginPath();x.moveTo(right+1,it.y0);x.lineTo(bx,it.y);x.stroke();x.globalAlpha=1;
+      }
       x.fillStyle=col;x.beginPath();
       if(x.roundRect)x.roundRect(bx,it.y-bh/2,bw,bh,4);else x.rect(bx,it.y-bh/2,bw,bh);
       x.fill();
-      x.fillStyle=boxTextCol(col);x.font="700 10.5px system-ui";
-      const label=it.label.length>13?it.label.slice(0,12)+"…":it.label;
-      x.fillText(label,bx+6,it.y+3.5);
+      x.fillStyle=boxTextCol(col);x.font="700 10px system-ui";
+      let label=it.label;
+      while(label.length>4&&x.measureText(label).width>bw-10)label=label.slice(0,-2);
+      if(label!==it.label)label=label.slice(0,-1)+"…";
+      x.fillText(label,bx+5,it.y+3.5);
     });
   });
 }
@@ -202,7 +222,7 @@ function draw(){
   let common=null;
   if(TAB==="PER vs Chart"){const pr=inRange(A.price);if(pr.length)common=[new Date(pr[0][0]),new Date(pr[pr.length-1][0])]}
   PANELS.forEach((panel,pi)=>{
-    const top=pi*ph+22,bot=(pi+1)*ph-24,left=8,right=panel.dual?W-160:(panel.series.some(s=>s.area)?W-96:W-86);
+    const top=pi*ph+22,bot=(pi+1)*ph-24,left=8,right=panel.dual?W-150:(panel.series.some(s=>s.area)?W-90:W-82);
     x.fillStyle="#93a1b8";x.font="12px system-ui";x.fillText(panel.title,left,pi*ph+15);
     let all=[];panel.series.forEach(s=>{s._pts=inRange(s.pts);all=all.concat(s._pts)});
     if(!all.length){x.fillText("Sin datos",left,top+20);return}
@@ -340,21 +360,14 @@ $("cv").addEventListener("pointerdown",e=>{
   DRAG={id:e.pointerId,pi,x0:mx,y0:my,moved:false,date0:dateAtX(panel,mx)};
   try{e.target.setPointerCapture(e.pointerId)}catch(_){}
 });
-$("cv").addEventListener("pointermove",e=>{
-  const rect=e.target.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
-  if(DRAG&&e.pointerId===DRAG.id){
-    if(Math.abs(mx-DRAG.x0)>6)DRAG.moved=true;
-    if(DRAG.moved){
-      const panel=PANELS[DRAG.pi];
-      SEL={panel:DRAG.pi,d0:DRAG.date0,d1:dateAtX(panel,mx)};
-      HOVER=null;$("tip").style.display="none";draw();return;
-    }
-    if(e.pointerType!=="mouse")return;
+function showTip(panel,mx,my,date){
+  const cv=$("cv"),rect=cv.getBoundingClientRect();
+  const{left,right,X}=panel._geom;
+  let best=date||null;
+  if(!best){
+    let bd=1e18;
+    panel.series.forEach(s=>s._pts.forEach(p=>{const dd=Math.abs(X(p[0])-mx);if(dd<bd){bd=dd;best=p[0]}}));
   }
-  const{panel}=panelAt(my,rect);if(!panel||!panel._geom)return;
-  const{left,right,X}=panel._geom;if(mx<left||mx>right){$("tip").style.display="none";return}
-  let best=null,bd=1e18;
-  panel.series.forEach(s=>s._pts.forEach(p=>{const dd=Math.abs(X(p[0])-mx);if(dd<bd){bd=dd;best=p[0]}}));
   if(!best)return;
   HOVER=best;
   const near=(s,d)=>{let r=null;for(const p of s._pts){if(p[0]<=d)r=p;else break}return r};
@@ -371,19 +384,54 @@ $("cv").addEventListener("pointermove",e=>{
       <span class="tip-main"><span class="tip-label">${s.name}</span>
       <span class="tip-value">${String(s.fmt(p[1])).replace(".",",")}</span></span>${delta}</div>`;
   }).filter(Boolean);
-  if(TAB==="PER vs Chart"||SEL)draw();
   const tip=$("tip");
-  tip.innerHTML=`<div class="tip-head">${fmtDate(best)}</div><div class="tip-rows${rows.length>6?" wide":""}">${rows.join("")}</div>`;
+  tip.innerHTML=`<div class="tip-head">${fmtDate(best)}</div><div class="tip-rows${rows.length>6&&rect.width>620?" wide":""}">${rows.join("")}</div>`;
   tip.style.display="block";
   const tw=tip.offsetWidth||260,th=tip.offsetHeight||120;
-  tip.style.left=Math.max(4,Math.min(mx+16,rect.width-tw-8))+"px";
-  tip.style.top=Math.max(4,Math.min(my+14,rect.height-th-8))+"px";
+  const ox=cv.offsetLeft,oy=cv.offsetTop;
+  // Nunca tapar las cajas del eje derecho: el tooltip vive dentro del área de trazado.
+  const maxLeft=ox+Math.max(left,right-tw-10);
+  let lx=mx+18;
+  if(lx+tw>right-6)lx=mx-tw-18;
+  lx=Math.max(ox+4,Math.min(ox+lx,maxLeft));
+  let ly=my+16;
+  if(ly+th>rect.height-6)ly=my-th-16;
+  ly=Math.max(oy+4,Math.min(oy+ly,oy+rect.height-th-6));
+  tip.style.left=lx+"px";tip.style.top=ly+"px";
+}
+$("cv").addEventListener("pointermove",e=>{
+  const rect=e.target.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  if(DRAG&&e.pointerId===DRAG.id){
+    if(Math.abs(mx-DRAG.x0)>6)DRAG.moved=true;
+    if(DRAG.moved){
+      const panel=PANELS[DRAG.pi];
+      SEL={panel:DRAG.pi,d0:DRAG.date0,d1:dateAtX(panel,mx)};
+      const info=selInfo();
+      draw();
+      const p2=PANELS[DRAG.pi];
+      if(info&&p2&&p2._geom)showTip(p2,p2._geom.X(info.b[0]),my,info.b[0]);
+      return;
+    }
+    if(e.pointerType!=="mouse")return;
+  }
+  const{panel}=panelAt(my,rect);if(!panel||!panel._geom)return;
+  const{left,right}=panel._geom;if(mx<left||mx>right){$("tip").style.display="none";return}
+  if(TAB==="PER vs Chart"||SEL)draw();
+  const{panel:p2}=panelAt(my,rect);if(!p2||!p2._geom)return;
+  showTip(p2,mx,my,null);
 });
 function endDrag(e,cancelled){
   if(!DRAG||e.pointerId!==DRAG.id)return;
-  const wasMoved=DRAG.moved;DRAG=null;
-  if(cancelled){if(wasMoved){SEL=null;draw()}return}
-  if(!wasMoved&&SEL){SEL=null;draw()}
+  const wasMoved=DRAG.moved,pi=DRAG.pi;DRAG=null;
+  if(cancelled){if(wasMoved){SEL=null;$("tip").style.display="none";draw()}return}
+  if(!wasMoved&&SEL){SEL=null;$("tip").style.display="none";draw();return}
+  if(wasMoved){
+    const info=selInfo(),panel=PANELS[pi];
+    if(info&&panel&&panel._geom){
+      const rect=$("cv").getBoundingClientRect();
+      showTip(panel,panel._geom.X(info.b[0]),e.clientY-rect.top,info.b[0]);
+    }
+  }
 }
 $("cv").addEventListener("pointerup",e=>endDrag(e,false));
 $("cv").addEventListener("pointercancel",e=>endDrag(e,true));
