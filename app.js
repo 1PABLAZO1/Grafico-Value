@@ -13,7 +13,7 @@ function mktcap(c,i){const p=priceAt(c,c.dates[i]),s=c.series.shares[i];return p
 function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)-(c.series.cashst[i]||0)}
 function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0?p/e:null})}
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
-function S(name,pts,fmt,area,log,dash){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash}}
+function S(name,pts,fmt,area,log,dash,axis){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash,axis:axis||"L"}}
 function buildPanels(){
   const comps=B?[A,B]:[A], tag=c=>B?" "+c.ticker:"";
   const P=[];
@@ -29,10 +29,10 @@ function buildPanels(){
       if(!B&&st.med){series.push(S("High P/E",pe.map(p=>[p[0],st.max]),fmtX),S("Mediana P/E",pe.map(p=>[p[0],st.med]),fmtX),S("Low P/E",pe.map(p=>[p[0],st.min]),fmtX));}
       series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v)));});add("PER (trailing, no NTM)",series);
   }else if(TAB==="PER vs Chart"){
-    add("Chart · Precio (log)",comps.map(c=>S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true)));
-    const series=[];comps.forEach(c=>{const pe=peSeries(c);
-      series.push(S("P/E trailing"+tag(c),pe,fmtX));});
-    add("PER trailing (no NTM)",series);
+    const series=[];comps.forEach(c=>{
+      series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true,false,"L"));
+      series.push(S("P/E trailing"+tag(c),peSeries(c),fmtX,false,false,false,"R"));});
+    P.push({title:"Precio (log, izda.) + PER trailing actual (dcha.) superpuestos",series,dual:true});
     add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),c.price.map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
   }else if(TAB==="- Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
     add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtB,true))));
@@ -77,7 +77,7 @@ function perInfo(){
   let frase="";
   if(cur){frase=`${A.ticker} cotiza a ${fmtX(cur)} de PER trailing. Si el precio sube y el PER baja, el beneficio crece más rápido que la cotización; si ambos suben, manda el múltiplo.`}
   el.innerHTML=`<div class="perchips">${chips}</div>
-  <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> arriba el precio en escala logarítmica y debajo el PER trailing, alineados en el tiempo con el mismo eje y cursor sincronizado; el drawdown va al final. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
+  <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> precio en escala logarítmica (eje izquierdo) y PER trailing actual (eje derecho) superpuestos en el mismo gráfico, con el mismo eje de fechas y cursor sincronizado; el drawdown va debajo. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
   <p class="note" style="padding:2px 2px 8px">${frase}</p>`;
 }
 function compsInfo(){return B?[A,B]:[A]}
@@ -95,31 +95,44 @@ function draw(){
   let common=null;
   if(TAB==="PER vs Chart"){const pr=inRange(A.price);if(pr.length)common=[new Date(pr[0][0]),new Date(pr[pr.length-1][0])]}
   PANELS.forEach((panel,pi)=>{
-    const top=pi*ph+22,bot=(pi+1)*ph-24,left=8,right=W-86;
+    const top=pi*ph+22,bot=(pi+1)*ph-24,left=panel.dual?64:8,right=W-86;
     x.fillStyle="#93a1b8";x.font="12px system-ui";x.fillText(panel.title,left,pi*ph+15);
     let all=[];panel.series.forEach(s=>{s._pts=inRange(s.pts);all=all.concat(s._pts)});
     if(!all.length){x.fillText("Sin datos",left,top+20);return}
     const focused=FOCUS&&panel.series.some(s=>s.name===FOCUS);
     const vis=focused?panel.series.filter(s=>s.name===FOCUS):panel.series;
-    let vals=[];vis.forEach(s=>s._pts.forEach(p=>vals.push(p[1])));
-    const log=vis.some(s=>s.log);let mn=Math.min(...vals),mx=Math.max(...vals);
-    if(log){mn=Math.max(mn,0.01)}const pad=(mx-mn)*0.08||1;if(!log){mn-=pad;mx+=pad}
+    const scaleFor=list=>{
+      let vals=[];list.forEach(s=>s._pts.forEach(p=>vals.push(p[1])));
+      const log=list.some(s=>s.log);let mn=Math.min(...vals),mx=Math.max(...vals);
+      if(log){mn=Math.max(mn,0.01)}const pad=(mx-mn)*0.08||1;if(!log){mn-=pad;mx+=pad}
+      return{mn,mx,log,fmt:list[0].fmt,
+        Y:v=>log?bot-(bot-top)*(Math.log(Math.max(v,mn))-Math.log(mn))/(Math.log(mx)-Math.log(mn)):bot-(bot-top)*(v-mn)/(mx-mn)}};
+    const scales={};
+    if(panel.dual){
+      scales.L=scaleFor(vis.filter(s=>s.axis!=="R").length?vis.filter(s=>s.axis!=="R"):panel.series.filter(s=>s.axis!=="R"));
+      scales.R=scaleFor(vis.filter(s=>s.axis==="R").length?vis.filter(s=>s.axis==="R"):panel.series.filter(s=>s.axis==="R"));
+    }else scales.L=scaleFor(vis);
+    const scOf=s=>panel.dual&&s.axis==="R"?scales.R:scales.L;
+    const {mn,mx,log}=scales.L;const Y=scales.L.Y;
     const dates=all.map(p=>p[0]).sort(),d0=common?common[0]:new Date(dates[0]),d1=common?common[1]:new Date(dates[dates.length-1]);
     const X=d=>left+(right-left)*(new Date(d)-d0)/Math.max(1,(d1-d0));
-    const Y=v=>log?bot-(bot-top)*(Math.log(v)-Math.log(mn))/(Math.log(mx)-Math.log(mn)):bot-(bot-top)*(v-mn)/(mx-mn);
     x.strokeStyle="#232c40";x.fillStyle="#93a1b8";x.font="11px system-ui";
-    for(let g=0;g<=4;g++){const v=mn+(mx-mn)*g/4,y=Y(v);x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.35;x.stroke();x.globalAlpha=1;
-      x.fillText(panel.series[0].fmt(v),right+6,y+4)}
+    for(let g=0;g<=4;g++){const y=bot-(bot-top)*g/4;x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.35;x.stroke();x.globalAlpha=1;
+      if(panel.dual){
+        const vl=log?Math.exp(Math.log(mn)+(Math.log(mx)-Math.log(mn))*g/4):mn+(mx-mn)*g/4;
+        const vr=scales.R.mn+(scales.R.mx-scales.R.mn)*g/4;
+        x.fillText(scales.L.fmt(vl),6,y+4);x.fillText(scales.R.fmt(vr),right+6,y+4);
+      }else x.fillText(panel.series[0].fmt(mn+(mx-mn)*g/4),right+6,y+4)}
     for(let g=0;g<=5;g++){const d=new Date(d0.getTime()+(d1-d0)*g/5);x.fillText(d.getFullYear(),X(d.toISOString().slice(0,10))-12,bot+16)}
     panel._geom={left,right,top,bot,X};
     panel.series.forEach((s,si)=>{
       const col=COLORS[(PANELS.slice(0,pi).reduce((n,p)=>n+p.series.length,0)+si)%COLORS.length];s._col=col;
       const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.07:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?2.6:1.7;
       x.beginPath();let started=false;
-      s._pts.forEach(p=>{const px=X(p[0]),py=Y(Math.max(p[1],log?mn:p[1]));if(!started){x.moveTo(px,py);started=true}else x.lineTo(px,py)});
+      const sc=scOf(s);s._pts.forEach(p=>{const px=X(p[0]),py=sc.Y(p[1]);if(!started){x.moveTo(px,py);started=true}else x.lineTo(px,py)});
       if(s.area&&s._pts.length){x.save();x.lineTo(X(s._pts[s._pts.length-1][0]),Y(Math.max(0,mn)));x.lineTo(X(s._pts[0][0]),Y(Math.max(0,mn)));x.closePath();
         x.fillStyle=col;x.globalAlpha=dim?0.03:0.20;x.fill();x.restore();x.globalAlpha=dim?0.07:1;
-        x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
+        x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
       x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;
     });
     if(HOVER&&TAB==="PER vs Chart"){const hx=panel._geom.X(HOVER);
