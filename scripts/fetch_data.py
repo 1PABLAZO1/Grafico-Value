@@ -114,8 +114,17 @@ def series_from_facts(facts, concepts, kind, return_quarters=False):
     return out
 
 _yahoo = {"opener": None, "crumb": None}
+import threading as _threading
+_yahoo_lock = _threading.Lock()
 def yahoo_profile(ticker):
     """Perfil Yahoo (sector/industria/descripción); {} si falla, sin romper la descarga."""
+    try:
+        with _yahoo_lock:
+            return _yahoo_profile_locked(ticker)
+    except Exception as e:
+        print(f"  perfil Yahoo {ticker} falló: {e}", file=sys.stderr); return {}
+
+def _yahoo_profile_locked(ticker):
     try:
         if _yahoo["opener"] is None:
             cj = http.cookiejar.CookieJar()
@@ -129,14 +138,19 @@ def yahoo_profile(ticker):
                 _yahoo["crumb"] = r.read().decode("utf-8", "ignore").strip()
         sym = ticker
         url = (f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{sym}"
-               f"?modules=assetProfile&crumb={urllib.parse.quote(_yahoo['crumb'])}")
+               f"?modules=assetProfile,defaultKeyStatistics,summaryDetail&crumb={urllib.parse.quote(_yahoo['crumb'])}")
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with _yahoo["opener"].open(req, timeout=30) as r:
             j = json.loads(r.read())
-        a = j["quoteSummary"]["result"][0]["assetProfile"]
+        res = j["quoteSummary"]["result"][0]
+        a = res.get("assetProfile") or {}
+        def raw(mod, key):
+            v = ((res.get(mod) or {}).get(key) or {}).get("raw")
+            return v if isinstance(v, (int, float)) else None
         out = {"sector": a.get("sector") or "", "industry": a.get("industry") or "",
                "employees": a.get("fullTimeEmployees"), "website": a.get("website") or "",
                "country": a.get("country") or "", "description_en": (a.get("longBusinessSummary") or "").strip(),
+               "forward_eps": raw("defaultKeyStatistics", "forwardEps"),
                "source": "Yahoo Finance"}
         return {k: v for k, v in out.items() if v not in ("", None)}
     except Exception as e:
@@ -155,24 +169,521 @@ def sec_profile(cik):
         print(f"  perfil SEC {cik} falló: {e}", file=sys.stderr); return {}
 
 
-def price_series(ticker):
+def price_series_full(ticker):
+    """Precio semanal Yahoo + moneda y nombre de la cotización."""
     sym = ticker.replace("-", ".") if ticker in ("BRK-B","BF-B") else ticker
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=25y&interval=1wk"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=25y&interval=1wk"
     try:
         j = json.loads(get(url, sec=False))
         res = j["chart"]["result"][0]
+        meta = res.get("meta") or {}
         ts, closes = res["timestamp"], res["indicators"]["quote"][0]["close"]
         out = []
         for t, c in zip(ts, closes):
-            if c: out.append([datetime.utcfromtimestamp(t).strftime("%Y-%m-%d"), round(c, 2)])
-        return out
+            if c: out.append([datetime.utcfromtimestamp(t).strftime("%Y-%m-%d"), round(c, 4)])
+        return out, meta.get("currency") or "", meta.get("longName") or meta.get("shortName") or ""
     except Exception as e:
-        print(f"  precio {ticker} falló: {e}", file=sys.stderr); return []
+        print(f"  precio {ticker} falló: {e}", file=sys.stderr); return [], "", ""
+
+def price_series(ticker):
+    return price_series_full(ticker)[0]
+
+EU_COMPANIES = [  # (ticker, nombre, mercado, bolsa StockAnalysis, símbolo StockAnalysis)
+    ('ACS.MC', 'ACS', 'IBEX 35', 'bme', 'ACS'),
+    ('ACX.MC', 'Acerinox', 'IBEX 35', 'bme', 'ACX'),
+    ('AENA.MC', 'Aena', 'IBEX 35', 'bme', 'AENA'),
+    ('AMS.MC', 'Amadeus IT', 'IBEX 35', 'bme', 'AMS'),
+    ('ANA.MC', 'Acciona', 'IBEX 35', 'bme', 'ANA'),
+    ('ANE.MC', 'Acciona Energía', 'IBEX 35', 'bme', 'ANE'),
+    ('BBVA.MC', 'BBVA', 'IBEX 35', 'bme', 'BBVA'),
+    ('BKT.MC', 'Bankinter', 'IBEX 35', 'bme', 'BKT'),
+    ('CABK.MC', 'CaixaBank', 'IBEX 35', 'bme', 'CABK'),
+    ('CLNX.MC', 'Cellnex', 'IBEX 35', 'bme', 'CLNX'),
+    ('COL.MC', 'Colonial', 'IBEX 35', 'bme', 'COL'),
+    ('ELE.MC', 'Endesa', 'IBEX 35', 'bme', 'ELE'),
+    ('ENG.MC', 'Enagás', 'IBEX 35', 'bme', 'ENG'),
+    ('FCC.MC', 'FCC', 'IBEX 35', 'bme', 'FCC'),
+    ('FER.MC', 'Ferrovial', 'IBEX 35', 'bme', 'FER'),
+    ('GRF.MC', 'Grifols', 'IBEX 35', 'bme', 'GRF'),
+    ('IAG.MC', 'IAG (Iberia/British Airways)', 'IBEX 35', 'lon', 'IAG'),
+    ('IBE.MC', 'Iberdrola', 'IBEX 35', 'bme', 'IBE'),
+    ('IDR.MC', 'Indra', 'IBEX 35', 'bme', 'IDR'),
+    ('ITX.MC', 'Inditex', 'IBEX 35', 'bme', 'ITX'),
+    ('LOG.MC', 'Logista', 'IBEX 35', 'bme', 'LOG'),
+    ('MAP.MC', 'Mapfre', 'IBEX 35', 'bme', 'MAP'),
+    ('MEL.MC', 'Meliá Hotels', 'IBEX 35', 'bme', 'MEL'),
+    ('MRL.MC', 'Merlin Properties', 'IBEX 35', 'bme', 'MRL'),
+    ('MTS.MC', 'ArcelorMittal', 'IBEX 35', 'ams', 'MT'),
+    ('NTGY.MC', 'Naturgy', 'IBEX 35', 'bme', 'NTGY'),
+    ('PUIG.MC', 'Puig Brands', 'IBEX 35', 'bme', 'PUIG'),
+    ('RED.MC', 'Redeia', 'IBEX 35', 'bme', 'RED'),
+    ('REP.MC', 'Repsol', 'IBEX 35', 'bme', 'REP'),
+    ('ROVI.MC', 'Laboratorios Rovi', 'IBEX 35', 'bme', 'ROVI'),
+    ('SAB.MC', 'Banco Sabadell', 'IBEX 35', 'bme', 'SAB'),
+    ('SAN.MC', 'Banco Santander', 'IBEX 35', 'bme', 'SAN'),
+    ('SCYR.MC', 'Sacyr', 'IBEX 35', 'bme', 'SCYR'),
+    ('TEF.MC', 'Telefónica', 'IBEX 35', 'bme', 'TEF'),
+    ('UNI.MC', 'Unicaja Banco', 'IBEX 35', 'bme', 'UNI'),
+    ('ASML.AS', 'ASML', 'Ámsterdam', 'ams', 'ASML'),
+    ('ADYEN.AS', 'Adyen', 'Ámsterdam', 'ams', 'ADYEN'),
+    ('INGA.AS', 'ING Groep', 'Ámsterdam', 'ams', 'INGA'),
+    ('PHIA.AS', 'Philips', 'Ámsterdam', 'ams', 'PHIA'),
+    ('PRX.AS', 'Prosus', 'Ámsterdam', 'ams', 'PRX'),
+    ('HEIA.AS', 'Heineken', 'Ámsterdam', 'ams', 'HEIA'),
+    ('WKL.AS', 'Wolters Kluwer', 'Ámsterdam', 'ams', 'WKL'),
+    ('AD.AS', 'Ahold Delhaize', 'Ámsterdam', 'ams', 'AD'),
+    ('UMG.AS', 'Universal Music', 'Ámsterdam', 'ams', 'UMG'),
+    ('ASM.AS', 'ASM International', 'Ámsterdam', 'ams', 'ASM'),
+    ('MC.PA', 'LVMH', 'París', 'epa', 'MC'),
+    ('OR.PA', "L'Oréal", 'París', 'epa', 'OR'),
+    ('RMS.PA', 'Hermès', 'París', 'epa', 'RMS'),
+    ('TTE.PA', 'TotalEnergies', 'París', 'epa', 'TTE'),
+    ('SAN.PA', 'Sanofi', 'París', 'epa', 'SAN'),
+    ('AI.PA', 'Air Liquide', 'París', 'epa', 'AI'),
+    ('SU.PA', 'Schneider Electric', 'París', 'epa', 'SU'),
+    ('BNP.PA', 'BNP Paribas', 'París', 'epa', 'BNP'),
+    ('DG.PA', 'Vinci', 'París', 'epa', 'DG'),
+    ('SAF.PA', 'Safran', 'París', 'epa', 'SAF'),
+    ('AIR.PA', 'Airbus', 'París', 'epa', 'AIR'),
+    ('EL.PA', 'EssilorLuxottica', 'París', 'epa', 'EL'),
+    ('CAP.PA', 'Capgemini', 'París', 'epa', 'CAP'),
+    ('DSY.PA', 'Dassault Systèmes', 'París', 'epa', 'DSY'),
+    ('KER.PA', 'Kering', 'París', 'epa', 'KER'),
+    ('SGO.PA', 'Saint-Gobain', 'París', 'epa', 'SGO'),
+    ('ACA.PA', 'Crédit Agricole', 'París', 'epa', 'ACA'),
+    ('ENGI.PA', 'Engie', 'París', 'epa', 'ENGI'),
+    ('LR.PA', 'Legrand', 'París', 'epa', 'LR'),
+    ('HO.PA', 'Thales', 'París', 'epa', 'HO'),
+    ('SAP.DE', 'SAP', 'Fráncfort', 'etr', 'SAP'),
+    ('SIE.DE', 'Siemens', 'Fráncfort', 'etr', 'SIE'),
+    ('ALV.DE', 'Allianz', 'Fráncfort', 'etr', 'ALV'),
+    ('DTE.DE', 'Deutsche Telekom', 'Fráncfort', 'etr', 'DTE'),
+    ('MUV2.DE', 'Munich Re', 'Fráncfort', 'etr', 'MUV2'),
+    ('BMW.DE', 'BMW', 'Fráncfort', 'etr', 'BMW'),
+    ('MBG.DE', 'Mercedes-Benz', 'Fráncfort', 'etr', 'MBG'),
+    ('VOW3.DE', 'Volkswagen', 'Fráncfort', 'etr', 'VOW3'),
+    ('BAS.DE', 'BASF', 'Fráncfort', 'etr', 'BAS'),
+    ('BAYN.DE', 'Bayer', 'Fráncfort', 'etr', 'BAYN'),
+    ('DBK.DE', 'Deutsche Bank', 'Fráncfort', 'etr', 'DBK'),
+    ('ADS.DE', 'Adidas', 'Fráncfort', 'etr', 'ADS'),
+    ('RWE.DE', 'RWE', 'Fráncfort', 'etr', 'RWE'),
+    ('IFX.DE', 'Infineon', 'Fráncfort', 'etr', 'IFX'),
+    ('DB1.DE', 'Deutsche Börse', 'Fráncfort', 'etr', 'DB1'),
+    ('DHL.DE', 'DHL Group', 'Fráncfort', 'etr', 'DHL'),
+    ('SHL.DE', 'Siemens Healthineers', 'Fráncfort', 'etr', 'SHL'),
+    ('ENR.DE', 'Siemens Energy', 'Fráncfort', 'etr', 'ENR'),
+    ('RHM.DE', 'Rheinmetall', 'Fráncfort', 'etr', 'RHM'),
+    ('ENEL.MI', 'Enel', 'Milán', 'bit', 'ENEL'),
+    ('ENI.MI', 'Eni', 'Milán', 'bit', 'ENI'),
+    ('ISP.MI', 'Intesa Sanpaolo', 'Milán', 'bit', 'ISP'),
+    ('UCG.MI', 'UniCredit', 'Milán', 'bit', 'UCG'),
+    ('G.MI', 'Generali', 'Milán', 'bit', 'G'),
+    ('RACE.MI', 'Ferrari', 'Milán', 'bit', 'RACE'),
+    ('PRY.MI', 'Prysmian', 'Milán', 'bit', 'PRY'),
+    ('LDO.MI', 'Leonardo', 'Milán', 'bit', 'LDO'),
+    ('MONC.MI', 'Moncler', 'Milán', 'bit', 'MONC'),
+    ('REC.MI', 'Recordati', 'Milán', 'bit', 'REC'),
+    ('NESN.SW', 'Nestlé', 'Zúrich', 'swx', 'NESN'),
+    ('RO.SW', 'Roche', 'Zúrich', 'swx', 'ROG'),
+    ('NOVN.SW', 'Novartis', 'Zúrich', 'swx', 'NOVN'),
+    ('UBSG.SW', 'UBS', 'Zúrich', 'swx', 'UBSG'),
+    ('ZURN.SW', 'Zurich Insurance', 'Zúrich', 'swx', 'ZURN'),
+    ('ABBN.SW', 'ABB', 'Zúrich', 'swx', 'ABBN'),
+    ('CFR.SW', 'Richemont', 'Zúrich', 'swx', 'CFR'),
+    ('SREN.SW', 'Swiss Re', 'Zúrich', 'swx', 'SREN'),
+    ('GIVN.SW', 'Givaudan', 'Zúrich', 'swx', 'GIVN'),
+    ('LONN.SW', 'Lonza', 'Zúrich', 'swx', 'LONN'),
+    ('SHEL.L', 'Shell', 'Londres', 'lon', 'SHEL'),
+    ('AZN.L', 'AstraZeneca', 'Londres', 'lon', 'AZN'),
+    ('HSBA.L', 'HSBC', 'Londres', 'lon', 'HSBA'),
+    ('ULVR.L', 'Unilever', 'Londres', 'lon', 'ULVR'),
+    ('BP.L', 'BP', 'Londres', 'lon', 'BP'),
+    ('RIO.L', 'Rio Tinto', 'Londres', 'lon', 'RIO'),
+    ('GSK.L', 'GSK', 'Londres', 'lon', 'GSK'),
+    ('DGE.L', 'Diageo', 'Londres', 'lon', 'DGE'),
+    ('BATS.L', 'British American Tobacco', 'Londres', 'lon', 'BATS'),
+    ('REL.L', 'RELX', 'Londres', 'lon', 'REL'),
+    ('LSEG.L', 'London Stock Exchange Group', 'Londres', 'lon', 'LSEG'),
+    ('NG.L', 'National Grid', 'Londres', 'lon', 'NG'),
+    ('BARC.L', 'Barclays', 'Londres', 'lon', 'BARC'),
+    ('LLOY.L', 'Lloyds Banking Group', 'Londres', 'lon', 'LLOY'),
+    ('RR.L', 'Rolls-Royce', 'Londres', 'lon', 'RR'),
+    ('NOKIA.HE', 'Nokia', 'Helsinki', 'hel', 'NOKIA'),
+    ('SAMPO.HE', 'Sampo', 'Helsinki', 'hel', 'SAMPO'),
+    ('EQNR.OL', 'Equinor', 'Oslo', 'osl', 'EQNR'),
+    ('DNB.OL', 'DNB Bank', 'Oslo', 'osl', 'DNB'),
+]
+
+
+# ---------- Europa: IBEX 35 + grandes europeas ----------
+# Fundamentales de StockAnalysis (datos de S&P Global): 20 trimestres o
+# 10 semestres según la empresa, cash flow solo anual en parte de ellas.
+# Precio histórico de Yahoo Finance. Lo que no consta va vacío y se dice
+# en las notas de cobertura; nunca se estima. Lista verificada empresa a
+# empresa el 22 dic 2026 en el piloto privado.
+import html as _html
+from concurrent.futures import ThreadPoolExecutor
+
+SA_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+         "Accept": "text/html"}
+SA_MONTHS = {m: i + 1 for i, m in enumerate(
+    ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"])}
+SA_SUFFIXES = [" Revenue Growth", " Gross Profit Growth", " Operating Income Growth",
+               " Net Income Growth", " EPS Growth", " Cash & Investments Growth",
+               " Total Debt Growth", " Net Cash Growth", " Net Cash Per Share Growth",
+               " Operating Cash Flow Growth", " CapEx Growth", " Free Cash Flow Growth",
+               " Dividend Per Share Growth"]
+
+def _sa_date(cell):
+    m = re.search(r"([A-Z][a-z]{2}) (\d{1,2}), (\d{4})", cell)
+    if not m or m.group(1) not in SA_MONTHS: return ""
+    return f"{m.group(3)}-{SA_MONTHS[m.group(1)]:02d}-{int(m.group(2)):02d}"
+
+def _sa_number(cell):
+    clean = cell.replace(",", "").rstrip("%").strip()
+    if not clean or clean in ("-", "—"): return None
+    neg = clean.startswith("(") and clean.endswith(")")
+    try: v = float(clean.strip("()"))
+    except ValueError: return None
+    return -v if neg else v
+
+def fetch_sa(exchange, symbol, path, quarterly):
+    """Tabla de fundamentales StockAnalysis; None si no responde/no hay tabla."""
+    url = (f"https://stockanalysis.com/quote/{exchange}/{urllib.parse.quote(symbol)}/{path}"
+           + ("?period=quarterly" if quarterly else ""))
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(url, headers=SA_UA)
+            with urllib.request.urlopen(req, timeout=45) as r:
+                page = r.read().decode("utf-8", "ignore")
+            break
+        except Exception as e:
+            if attempt: print(f"  StockAnalysis {symbol} {path} falló: {e}", file=sys.stderr); return None
+            time.sleep(2)
+    m = re.search(r"Financials in (millions|billions|thousands) ([A-Z]{3})", page)
+    scale = {"billions": 1e9, "thousands": 1e3}.get(m.group(1) if m else "", 1e6)
+    rows, periods, current = {}, [], None
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S):
+        cells = [re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", c))).strip()
+                 for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S)]
+        if not cells or len(cells) < 2 or not cells[0]: continue
+        label = cells[0]
+        for suffix in SA_SUFFIXES:
+            if len(label) > len(suffix) and label.endswith(suffix):
+                label = label[:-len(suffix)]; break
+        if label == "Period Ending":
+            current = [_sa_date(c) for c in cells[1:]]
+            if len([d for d in current if d]) > len(periods):
+                periods = [d for d in current if d]
+            continue
+        if current is None or label in rows: continue
+        rows[label] = (current, [_sa_number(c) for c in cells[1:1 + len(current)]])
+    if not periods or not rows: return None
+    return {"scale": scale, "currency": m.group(2) if m else None,
+            "periods": periods, "rows": rows}
+
+def sa_discrete(stmt, labels, factor):
+    """[(fecha, valor|None)] cronológico de la etiqueta con más datos."""
+    if not stmt: return []
+    best, best_n = None, 0
+    for label in labels:
+        row = stmt["rows"].get(label)
+        if not row: continue
+        n = sum(1 for v in row[1] if v is not None)
+        if n > best_n: best, best_n = row, n
+    if not best: return []
+    by_date = {}
+    for d, v in zip(best[0], best[1]):
+        if d: by_date[d] = None if v is None else v * factor
+    return sorted(by_date.items())
+
+def _ltm(pts, ppy, absolute=False):
+    if ppy <= 1:
+        return [[d, abs(v) if absolute else v] for d, v in pts if v is not None]
+    out, expected = [], (ppy - 1) * 365 / ppy
+    for i in range(ppy - 1, len(pts)):
+        w = pts[i - ppy + 1:i + 1]
+        if any(v is None for _, v in w): continue
+        span = (parse(w[-1][0]) - parse(w[0][0])).days
+        if abs(span - expected) > 75: continue
+        s = sum(v for _, v in w)
+        out.append([w[-1][0], abs(s) if absolute else s])
+    return out
+
+def sa_flow(q, a, labels, ppy, absolute=False, unscaled=False, zero=False, annual_first=False):
+    """LTM trimestral/semestral + ejercicios anuales antiguos delante."""
+    discrete = [(d, 0 if (zero and v is None) else v)
+                for d, v in sa_discrete(q, labels, 1 if unscaled else (q or {}).get("scale", 1e6))]
+    ltm = _ltm(discrete, ppy, absolute)
+    annual = [[d, abs(v) if absolute else v] for d, v in
+              sa_discrete(a, labels, 1 if unscaled else (a or {}).get("scale", 1e6)) if v is not None]
+    if annual_first and len(annual) >= 4: return annual
+    if not ltm: return annual
+    first = (parse(ltm[0][0]) - timedelta(days=60)).isoformat()
+    return [p for p in annual if p[0] < first] + ltm
+
+def sa_instant(q, a, labels):
+    by_date = {}
+    for stmt in (a, q):
+        for d, v in sa_discrete(stmt, labels, (stmt or {}).get("scale", 1e6)):
+            if v is not None: by_date[d] = v
+    return [[d, by_date[d]] for d in sorted(by_date)]
+
+def periods_per_year(stmt):
+    if not stmt or len(stmt["periods"]) < 3: return 1
+    dates = sorted(set(stmt["periods"]))
+    gaps = sorted((parse(dates[i]) - parse(dates[i - 1])).days for i in range(1, len(dates)))
+    median = gaps[len(gaps) // 2] if gaps else 365
+    return 4 if median <= 120 else 2 if median <= 240 else 1
+
+def combine_pts(series_list, fn):
+    """Combina series [[fecha, valor]] alineando por fecha exacta o último valor."""
+    dates = sorted({d for s in series_list for d, _ in s})
+    out = []
+    for d in dates:
+        vals = []
+        for s in series_list:
+            v = None
+            for dd, vv in s:
+                if dd <= d: v = vv
+                else: break
+            vals.append(v)
+        r = fn(vals)
+        if r is not None: out.append([d, r])
+    return out
+
+def fx_series(from_cur, to_cur):
+    pts, _, _ = price_series_full(f"{from_cur}{to_cur}=X")
+    if pts: return pts
+    pts, _, _ = price_series_full(f"{to_cur}{from_cur}=X")
+    return [[d, 1 / v] for d, v in pts if v > 0]
+
+def build_european(eu):
+    ticker, name, market, exchange, symbol = eu
+    inc_q = fetch_sa(exchange, symbol, "financials/", True)
+    inc_a = fetch_sa(exchange, symbol, "financials/", False)
+    bal_q = fetch_sa(exchange, symbol, "financials/balance-sheet/", True)
+    bal_a = fetch_sa(exchange, symbol, "financials/balance-sheet/", False)
+    cf_q = fetch_sa(exchange, symbol, "financials/cash-flow-statement/", True)
+    cf_a = fetch_sa(exchange, symbol, "financials/cash-flow-statement/", False)
+    if not inc_q and not inc_a:
+        raise RuntimeError(f"StockAnalysis sin fundamentales para {ticker}")
+    fin_cur = (inc_q or inc_a).get("currency") or "EUR"
+    ppy = periods_per_year(inc_q)
+    cf_ppy = periods_per_year(cf_q) if cf_q and len(cf_q["periods"]) >= 4 else 1
+
+    rev = sa_flow(inc_q, inc_a, ["Revenue", "Total Revenue", "Operating Revenue"], ppy)
+    ebit = sa_flow(inc_q, inc_a, ["Operating Income", "EBIT"], ppy)
+    net = sa_flow(inc_q, inc_a, ["Net Income"], ppy)
+    interest = sa_flow(inc_q, inc_a, ["Interest Expense"], ppy, absolute=True)
+    ebitda_row = sa_flow(inc_q, inc_a, ["EBITDA"], ppy)
+    eps = sa_flow(inc_q, inc_a, ["EPS (Diluted)", "EPS (Basic)", "Earnings Per Share"], ppy, unscaled=True)
+    dps = sa_flow(inc_q, inc_a, ["Dividend Per Share"], ppy, unscaled=True, zero=True)
+    cfo = sa_flow(cf_q, cf_a, ["Operating Cash Flow"], cf_ppy)
+    capex = sa_flow(cf_q, cf_a, ["Capital Expenditures"], cf_ppy, absolute=True)
+    acq = sa_flow(cf_q, cf_a, ["Cash Acquisitions"], cf_ppy, absolute=True, zero=True)
+    repurchase = sa_flow(cf_q, cf_a, ["Repurchase of Common Stock"], cf_ppy, absolute=True, zero=True)
+    divs = sa_flow(cf_q, cf_a, ["Total Dividends Paid", "Dividends Paid", "Common Dividends Paid"],
+                   cf_ppy, absolute=True, zero=True, annual_first=True)
+    sbc = sa_flow(cf_q, cf_a, ["Stock-Based Compensation"], cf_ppy)
+    da = sa_flow(cf_q, cf_a, ["Depreciation & Amortization"], cf_ppy, absolute=True)
+    fcf = combine_pts([cfo, capex], lambda v: v[0] - v[1] if None not in v else None)
+    if not fcf: fcf = sa_flow(cf_q, cf_a, ["Free Cash Flow"], cf_ppy)
+    ebitda = ebitda_row or combine_pts([ebit, da], lambda v: v[0] + (v[1] or 0) if v[0] is not None else None)
+
+    assets = sa_instant(bal_q, bal_a, ["Total Assets"])
+    liab = sa_instant(bal_q, bal_a, ["Total Liabilities"])
+    equity = sa_instant(bal_q, bal_a, ["Shareholders' Equity", "Total Common Equity"])
+    debt = sa_instant(bal_q, bal_a, ["Total Debt"])
+    net_cash = sa_instant(bal_q, bal_a, ["Net Cash (Debt)"])
+    cash_direct = sa_instant(bal_q, bal_a, ["Cash & Short-Term Investments", "Cash & Investments"])
+    cash = sa_instant(bal_q, bal_a, ["Cash & Equivalents"])
+    stinv = sa_instant(bal_q, bal_a, ["Short-Term Investments"])
+    net_debt = [[d, -v] for d, v in net_cash] or combine_pts(
+        [debt, cash_direct], lambda v: v[0] - (v[1] or 0) if v[0] is not None else None)
+    cashst = cash_direct or combine_pts(
+        [debt, net_debt], lambda v: v[0] - v[1] if None not in v else None) or combine_pts(
+        [cash, stinv], lambda v: v[0] + (v[1] or 0) if v[0] is not None else None)
+    ca = sa_instant(bal_q, bal_a, ["Total Current Assets"])
+    cl = sa_instant(bal_q, bal_a, ["Total Current Liabilities"])
+    wc = combine_pts([ca, cl], lambda v: v[0] - v[1] if None not in v else None)
+    debt_c = sa_instant(bal_q, bal_a, ["Current Portion of Long-Term Debt"])
+    lease_c = sa_instant(bal_q, bal_a, ["Current Portion of Leases"])
+    debt_nc = sa_instant(bal_q, bal_a, ["Long-Term Debt"])
+    lease_nc = sa_instant(bal_q, bal_a, ["Long-Term Leases"])
+    corto = combine_pts([debt_c, lease_c],
+                        lambda v: (v[0] or 0) + (v[1] or 0) if any(x is not None for x in v) else None)
+    netwc = combine_pts([wc, cashst, corto],
+                        lambda v: v[0] - (v[1] or 0) + (v[2] or 0) if v[0] is not None else None)
+    shares = sa_instant(bal_q, bal_a, ["Total Common Shares Outstanding", "Filing Date Shares Outstanding"])
+    if len(shares) < 4:
+        diluted = [[d, v] for d, v in sa_discrete(
+            inc_q, ["Shares Outstanding (Diluted)", "Diluted Shares Outstanding",
+                    "Shares Outstanding (Basic)", "Basic Shares Outstanding"],
+            (inc_q or {}).get("scale", 1e6)) if v is not None]
+        if len(diluted) > len(shares): shares = diluted
+    if not dps:
+        dps = combine_pts([divs, shares], lambda v: v[0] / v[1] if v[0] is not None and v[1] else None)
+
+    price, currency, yname = price_series_full(ticker)
+    currency = currency or fin_cur
+    pence = currency == "GBp"
+    if pence:
+        price = [[d, round(v / 100, 4)] for d, v in price]
+        currency = "GBP"
+    price_fin, fx_used = price, False
+    if currency != fin_cur and price:
+        fx = fx_series(currency, fin_cur)
+        converted = []
+        for d, v in price:
+            rate = None
+            for fd, fv in fx:
+                if fd <= d: rate = fv
+                else: break
+            if rate: converted.append([d, round(v * rate, 4)])
+        price_fin, fx_used = (converted, True) if converted else ([], False)
+
+    profile = yahoo_profile(ticker)
+    forward_pe = None
+    feps = profile.pop("forward_eps", None)
+    if feps and feps > 0 and price_fin:
+        cand = price_fin[-1][1] / feps
+        if 0 < cand <= 150: forward_pe = round(cand, 2)
+    if not profile:
+        try:
+            profile = json.loads((DATA / "companies" / f"{ticker}.json").read_text()).get("profile") or {}
+        except Exception:
+            profile = {}
+
+    # Marcas de resultados en fin de periodo (sin fecha de presentación).
+    rev_q = dict(sa_discrete(inc_q, ["Revenue", "Total Revenue", "Operating Revenue"],
+                             (inc_q or {}).get("scale", 1e6)))
+    eps_q = dict(sa_discrete(inc_q, ["EPS (Diluted)", "EPS (Basic)"], 1))
+    earnings = [{"date": d, "period": d, "rev_q": rev_q.get(d), "eps_q": eps_q.get(d),
+                 "kind": "Fin de periodo (sin fecha de presentación)"}
+                for d in sorted(set(rev_q) | set(eps_q)) if rev_q.get(d) is not None or eps_q.get(d) is not None]
+
+    named = {"rev": rev, "ebit": ebit, "net": net, "cfo": cfo, "capex": capex, "acq": acq,
+             "repurchase": repurchase, "divs": divs, "sbc": sbc, "interest": interest,
+             "da": da, "eps": eps, "dps": dps, "assets": assets, "liab": liab,
+             "equity": equity, "cash": cash, "stinv": stinv, "ca": ca, "cl": cl,
+             "debt_nc": debt_nc, "debt_c": debt_c, "lease_nc": lease_nc, "lease_c": lease_c,
+             "shares": shares, "debt": debt, "cashst": cashst, "fcf": fcf, "wc": wc,
+             "netwc": netwc, "ebitda": ebitda}
+    dates = sorted({d for s in named.values() for d, _ in s if d >= "2005-01-01"})
+    cols = {}
+    for k, s in named.items():
+        by_date = dict(s)
+        cols[k] = [round(by_date[d], 4) if d in by_date else None for d in dates]
+
+    freq = (f"trimestrales ({len(inc_q['periods'])} trimestres; LTM = suma de los 4 últimos)" if ppy == 4
+            else f"semestrales ({len(inc_q['periods'])} semestres; LTM = suma de los 2 últimos)" if ppy == 2
+            else "anuales")
+    notes = [f"Europa ({market}): fundamentales {freq} de StockAnalysis en {fin_cur}; "
+             f"precio histórico de Yahoo Finance en {currency}. El histórico fundamental "
+             "europeo es más corto que el de EE. UU. (SEC): en rangos largos solo se dibuja el precio."]
+    if cf_ppy == 1 and cfo:
+        notes.append("El cash flow de esta empresa solo consta anual en la fuente "
+                     "(un punto por ejercicio); el resto sigue su ritmo trimestral/semestral.")
+    if pence:
+        notes.append("Cotiza en peniques en Londres; el precio se muestra convertido a libras (£).")
+    if currency != fin_cur:
+        notes.append(f"Cotiza en {currency} y presenta cuentas en {fin_cur}: el PER y la valoración "
+                     "convierten el precio con el tipo de cambio histórico de Yahoo Finance."
+                     if fx_used else
+                     f"Cotiza en {currency} y presenta cuentas en {fin_cur}, pero no se pudo obtener "
+                     "el tipo de cambio histórico: PER y valoración van sin datos.")
+    missing = [label for key, label in [("ebit", "EBIT y margen EBIT"), ("sbc", "compensación en acciones"),
+                                        ("cfo", "flujo de caja operativo"), ("fcf", "FCF"),
+                                        ("wc", "capital circulante"), ("dps", "dividendo por acción")]
+               if not named[key]]
+    notes.append("Sin dato en la fuente europea para esta empresa: vencimientos de la deuda por años, "
+                 "segmentos" + (", " + ", ".join(missing) if missing else "") +
+                 ". Esos paneles/series van como «sin datos»; no se estiman.")
+    if not ebit:
+        notes.append("Sin EBIT comparable en la fuente (típico en banca): el P&L muestra solo "
+                     "ingresos y el beneficio neto está en Cash Flow y en la Tabla.")
+    notes.append("Las marcas de resultados van en el fin del periodo: la fuente europea no trae "
+                 "la fecha de presentación.")
+    if forward_pe:
+        notes.append(f"PER forward de consenso de analistas (Yahoo Finance, hoy): "
+                     f"{str(forward_pe).replace('.', ',')}x. Es una estimación de analistas, "
+                     "no el PER trailing del gráfico.")
+
+    payload = {"ticker": ticker, "name": name, "market": market, "region": "eu",
+               "currency": currency, "fin_currency": fin_cur,
+               "periods_per_year": ppy, "cf_annual_only": bool(cf_ppy == 1 and cfo),
+               "profile": profile, "dates": dates, "series": cols,
+               "earnings": earnings, "price": price, "price_fin": price_fin,
+               "forward_pe": forward_pe, "notes": notes,
+               "updated": date.today().isoformat()}
+    stats = {"ppy": ppy, "cf_annual": bool(cf_ppy == 1 and cfo), "ebit": bool(ebit),
+             "sbc": bool(sbc), "periods": len(inc_q["periods"]) if inc_q else 0}
+    return payload, stats
+
+def european_index_entry(eu, payload=None):
+    ticker, name, market = eu[0], eu[1], eu[2]
+    entry = {"ticker": ticker, "name": name, "market": market, "region": "eu"}
+    if payload: entry["currency"] = payload.get("currency") or ""
+    return entry
+
+def generate_europe(only=None):
+    """Genera las europeas (o las de `only`) y devuelve (entradas índice, stats).
+    Si una empresa falla y ya tenía JSON, se conserva el anterior."""
+    todo = [eu for eu in EU_COMPANIES if only is None or eu[0] in only]
+    (DATA / "companies").mkdir(parents=True, exist_ok=True)
+    entries, all_stats = {}, {}
+    def work(eu):
+        try:
+            payload, stats = build_european(eu)
+            (DATA / "companies" / f"{eu[0]}.json").write_text(
+                json.dumps(payload, separators=(",", ":")))
+            return eu, european_index_entry(eu, payload), stats, ""
+        except Exception as e:
+            old = DATA / "companies" / f"{eu[0]}.json"
+            if old.exists():
+                try:
+                    payload = json.loads(old.read_text())
+                    return eu, european_index_entry(eu, payload), None, f"conservado anterior ({e})"
+                except Exception:
+                    pass
+            return eu, None, None, str(e)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i, (eu, entry, stats, err) in enumerate(pool.map(work, todo)):
+            if entry: entries[eu[0]] = entry
+            if stats: all_stats[eu[0]] = stats
+            print(f"[EU {i + 1}/{len(todo)}] {eu[0]} {'ok' if stats else err}")
+    return entries, all_stats
+
+def merge_index(new_entries, replace_tickers=None):
+    """Fusiona entradas en data/index.json sin perder las demás empresas."""
+    path = DATA / "index.json"
+    try:
+        current = json.loads(path.read_text()).get("companies", [])
+    except Exception:
+        current = []
+    replace = set(replace_tickers or new_entries)
+    kept = [c for c in current if c["ticker"] not in replace]
+    companies = sorted(kept + list(new_entries.values()), key=lambda x: x["ticker"])
+    path.write_text(json.dumps({"updated": date.today().isoformat(), "companies": companies},
+                               separators=(",", ":")))
+    return companies
+
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--tickers", default=""); a = ap.parse_args()
-    tickers = [t.strip().upper() for t in a.tickers.split(",") if t.strip()] or sp500_tickers()
+    ap.add_argument("--tickers", default="")
+    ap.add_argument("--europe-only", action="store_true")
+    ap.add_argument("--us-only", action="store_true"); a = ap.parse_args()
+    eu_tickers = {eu[0] for eu in EU_COMPANIES}
+    requested = [t.strip().upper() for t in a.tickers.split(",") if t.strip()]
+    eu_only = [t for t in requested if t in eu_tickers] or None
+    if a.europe_only or (requested and eu_only and len(eu_only) == len(requested)):
+        entries, _ = generate_europe(set(eu_only) if eu_only else None)
+        companies = merge_index(entries, replace_tickers=set(eu_only) if eu_only else eu_tickers)
+        print(f"Total índice: {len(companies)} empresas ({len(entries)} europeas generadas)")
+        return
+    tickers = [t for t in requested if t not in eu_tickers] or sp500_tickers()
     for extra in ("ACN", "FDS"):
         if extra not in tickers: tickers.append(extra)
     if a.limit: tickers = tickers[:a.limit]
@@ -222,16 +733,29 @@ def main():
                 profile = json.loads((DATA / "companies" / f"{t}.json").read_text()).get("profile") or {}
             except Exception:
                 profile = {}
-        payload = {"ticker": t, "name": info["title"], "profile": profile, "dates": dates, "series": cols,
+        profile.pop("forward_eps", None)
+        payload = {"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",
+                   "currency": "USD", "fin_currency": "USD", "periods_per_year": 4,
+                   "profile": profile, "dates": dates, "series": cols,
                    "earnings": earnings,
                    "price": price_series(t), "updated": date.today().isoformat()}
         (DATA / "companies" / f"{t}.json").write_text(json.dumps(payload, separators=(",", ":")))
-        index.append({"ticker": t, "name": info["title"]}); ok += 1
+        index.append({"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",
+                      "currency": "USD"}); ok += 1
         print(f"[{i+1}/{len(tickers)}] {t} ok ({len(dates)} trimestres, {len(payload['price'])} precios)")
-    (DATA / "index.json").write_text(json.dumps(
-        {"updated": date.today().isoformat(), "companies": sorted(index, key=lambda x: x["ticker"])},
-        separators=(",", ":")))
-    print(f"Total: {ok} empresas")
+    entries = {c["ticker"]: c for c in index}
+    if not a.us_only:
+        eu_entries, _ = generate_europe(set(eu_only) if eu_only else None)
+        entries.update(eu_entries)
+    if requested or a.limit:
+        # Generación parcial: fusionar sin perder el resto del índice.
+        companies = merge_index(entries)
+    else:
+        companies = sorted(entries.values(), key=lambda x: x["ticker"])
+        (DATA / "index.json").write_text(json.dumps(
+            {"updated": date.today().isoformat(), "companies": companies},
+            separators=(",", ":")))
+    print(f"Total: {ok} EE. UU.; índice con {len(companies)} empresas")
 
 if __name__ == "__main__":
     main()

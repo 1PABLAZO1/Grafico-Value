@@ -6,21 +6,27 @@ const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}ca
 let RANK_SORT="score";
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
 const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","Deuda","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos","Ranking calidad"];
-const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
+const SYM={USD:"$",EUR:"€",GBP:"£",CHF:"CHF ",NOK:"kr ",DKK:"kr ",SEK:"kr "};
+const symOf=cur=>SYM[cur]||(cur?cur+" ":"$");
+const fmtB=(v,sym="$")=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M"+sym:Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M"+sym:v.toFixed(0)+" "+sym);
+const fmtCur=c=>v=>fmtB(v,symOf(c.fin_currency||c.currency));
+const priceFmt=c=>v=>symOf(c.currency)+fmtN(v);
+const finFmt=c=>v=>symOf(c.fin_currency||c.currency)+fmtN(v);
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
 function last(arr){for(let i=arr.length-1;i>=0;i--)if(arr[i]!=null)return arr[i];return null}
 function priceAt(comp,date){let best=null;for(const[d,p]of comp.price){if(d<=date)best=p;else break}return best}
 function zip(comp,key,fn){return comp.dates.map((d,i)=>{const v=fn?fn(comp,i):comp.series[key][i];return v==null?null:[d,v]}).filter(Boolean)}
 function ratio(comp,num,den,scale=1){return zip(comp,null,(c,i)=>{const n=typeof num==="function"?num(c,i):c.series[num][i],d=typeof den==="function"?den(c,i):c.series[den][i];return n!=null&&d?scale*n/d:null})}
-function mktcap(c,i){const p=priceAt(c,c.dates[i]),s=c.series.shares[i];return p&&s?p*s:null}
+function priceFinAt(c,date){const arr=c.price_fin&&c.price_fin.length?c.price_fin:c.price;let best=null;for(const[d,p]of arr){if(d<=date)best=p;else break}return best}
+function mktcap(c,i){const p=priceFinAt(c,c.dates[i]),s=c.series.shares[i];return p&&s?p*s:null}
 function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)-(c.series.cashst[i]||0)}
-function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0?p/e:null})}
+function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0&&p/e<=150?p/e:null})}
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
 function S(name,pts,fmt,area,log,dash,axis,col){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash,axis:axis||"L",col:col||null}}
 
 function earningsOf(c){
   if(Array.isArray(c.earnings)&&c.earnings.length)
-    return c.earnings.filter(e=>e&&e.date).map(e=>({date:e.date,period:e.period||e.date,rev:e.rev_q,eps:e.eps_q,kind:"Resultados (presentación SEC)"}));
+    return c.earnings.filter(e=>e&&e.date).map(e=>({date:e.date,period:e.period||e.date,rev:e.rev_q,eps:e.eps_q,kind:e.kind||"Resultados (presentación SEC)"}));
   // Datos anteriores a earnings: solo consta el cierre de trimestre y valores LTM.
   const out=[];
   c.dates.forEach((d,i)=>{const rev=c.series.rev[i],eps=c.series.eps[i];
@@ -28,10 +34,12 @@ function earningsOf(c){
   return out;
 }
 function approxForwardPE(c){
-  const e=earningsOf(c).filter(x=>x.eps!=null&&x.kind.startsWith("Resultados"));
+  if(c.forward_pe)return{pe:c.forward_pe,consensus:true};
+  const e=earningsOf(c).filter(x=>x.eps!=null&&(x.kind.startsWith("Resultados")||c.region==="eu"));
   if(!e.length)return null;
-  const q=e[e.length-1].eps,price=c.price.length?c.price[c.price.length-1][1]:null;
-  return price&&q>0?{pe:price/(q*4),q,period:e[e.length-1].period}:null;
+  const q=e[e.length-1].eps,arr=c.price_fin&&c.price_fin.length?c.price_fin:c.price;
+  const price=arr.length?arr[arr.length-1][1]:null,ppy=c.periods_per_year||4;
+  return price&&q>0?{pe:price/(q*ppy),q,period:e[e.length-1].period,ppy}:null;
 }
 function quality(c){
   const s=c.series,lastV=k=>last(s[k]);
@@ -43,7 +51,7 @@ function quality(c){
   const growth=cagr(c,"rev",5);
   const cap=(v,lo,hi)=>v==null?null:Math.max(0,Math.min(100,100*(v-lo)/(hi-lo)));
   const parts=[cap(roic,0,35),cap(mf,-5,30),nd==null?null:100-cap(nd,-1,4),cap(growth,-5,20)].filter(v=>v!=null);
-  return{ticker:c.ticker,name:c.name,roic,mf,nd,growth,score:parts.length?parts.reduce((a,b)=>a+b,0)/parts.length:null};
+  return{ticker:c.ticker,name:c.name,market:c.market||"",roic,mf,nd,growth,score:parts.length?parts.reduce((a,b)=>a+b,0)/parts.length:null};
 }
 function buildPanels(){
   const comps=B?[A,B]:[A], tag=c=>B?" "+c.ticker:"";
@@ -53,11 +61,11 @@ function buildPanels(){
   if(TAB==="- Chart"){
     if(B){const start=comps.map(c=>c.price[0][0]).sort().pop();
       add("Precio (base 100)",comps.map(c=>{const base=priceAt(c,start);return S(c.ticker,c.price.filter(p=>p[0]>=start).map(p=>[p[0],100*p[1]/base]),fmtN)}));
-    }else{add("Precio",[S("Precio",A.price,v=>"$"+fmtN(v),false,true)]);
+    }else{add("Precio",[S("Precio",A.price,priceFmt(A),false,true)]);
       let peak=0;add("Drawdown",[S("Drawdown %",inRange(A.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)]);}
-  }else if(TAB==="- P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtB,true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtB,true)]));
+  }else if(TAB==="- P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true)]));
   }else if(TAB==="- PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
-      series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
+      series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
       series.push(S("P/E trailing"+tag(c),pe,fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));
       if(!B&&st.med){series.push(
         S("High P/E",pe.map(p=>[p[0],st.max]),fmtX,false,false,true,"R","#e74c3c"),
@@ -66,29 +74,29 @@ function buildPanels(){
       });P.push({title:"PER (trailing, no NTM)",series,dual:true});
   }else if(TAB==="PER vs Chart"){
     const series=[];comps.forEach((c,ci)=>{
-      series.push(S("Precio"+tag(c),c.price,v=>"$"+fmtN(v),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
+      series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
       series.push(S("P/E trailing"+tag(c),peSeries(c),fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));});
     P.push({title:"Precio + PER trailing actual superpuestos",series,dual:true});
     add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
   }else if(TAB==="- Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
     const cfCol={cfo:"#3b82f6",fcf:"#22c55e",acq:"#f2f5fa",net:"#f59e0b",repurchase:"#f7dc6f",divs:"#bb8fce",sbc:"#e74c3c",capex:"#8a94a6"};
-    add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtB,true,false,false,"L",cfCol[k]))));
+    add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtCur(c),true,false,false,"L",cfCol[k]))));
   }else if(TAB==="Balance"){const c=A;
-    add("Balance",[S("Total Assets (FQ)",zip(c,"assets"),fmtB,true),S("Liabilities (FQ)",zip(c,"liab"),fmtB,true),S("Total Equity (FQ)",zip(c,"equity"),fmtB,true)]);
-    add("Deuda y caja",[S("Total Debt (FQ)",zip(c,"debt"),fmtB,true),S("Cash/ST Investments (FQ)",zip(c,"cashst"),fmtB,true)]);
+    add("Balance",[S("Total Assets (FQ)",zip(c,"assets"),fmtCur(c),true),S("Liabilities (FQ)",zip(c,"liab"),fmtCur(c),true),S("Total Equity (FQ)",zip(c,"equity"),fmtCur(c),true)]);
+    add("Deuda y caja",[S("Total Debt (FQ)",zip(c,"debt"),fmtCur(c),true),S("Cash/ST Investments (FQ)",zip(c,"cashst"),fmtCur(c),true)]);
     add("Ratios",[S("EBIT / IE (LTM)",ratio(c,"ebit","interest"),fmtX),S("Net Debt / EBITDA (LTM)",zip(c,null,(cc,i)=>cc.series.ebitda[i]?((cc.series.debt[i]||0)-(cc.series.cashst[i]||0))/cc.series.ebitda[i]:null),fmtX)]);
-    add("Capital circulante",[S("Working Capital (FQ)",zip(c,"wc"),fmtB,true),S("Net WC (FQ)",zip(c,"netwc"),fmtB,true)]);
+    add("Capital circulante",[S("Working Capital (FQ)",zip(c,"wc"),fmtCur(c),true),S("Net WC (FQ)",zip(c,"netwc"),fmtCur(c),true)]);
   }else if(TAB==="Deuda"){
     const sum=(c,keys)=>zip(c,null,(cc,i)=>{const vs=keys.map(k=>cc.series[k][i]).filter(v=>v!=null);return vs.length?vs.reduce((a,b)=>a+b,0):null});
     const net=c=>zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null?cc.series.debt[i]-cc.series.cashst[i]:null);
     add("Deuda y caja",comps.flatMap(c=>[
-      S("Deuda total (FQ)"+tag(c),zip(c,"debt"),fmtB,true,false,false,"L","#e74c3c"),
-      S("Deuda neta (FQ)"+tag(c),net(c),fmtB,true,false,false,"L","#f59e0b"),
-      S("Caja e inv. a corto (FQ)"+tag(c),zip(c,"cashst"),fmtB,true,false,false,"L","#2ecc71")]));
+      S("Deuda total (FQ)"+tag(c),zip(c,"debt"),fmtCur(c),true,false,false,"L","#e74c3c"),
+      S("Deuda neta (FQ)"+tag(c),net(c),fmtCur(c),true,false,false,"L","#f59e0b"),
+      S("Caja e inv. a corto (FQ)"+tag(c),zip(c,"cashst"),fmtCur(c),true,false,false,"L","#2ecc71")]));
     add("Corto frente a largo plazo",comps.flatMap(c=>[
-      S("Vence a corto plazo (FQ)"+tag(c),sum(c,["debt_c","lease_c"]),fmtB,true,false,false,"L","#f1948a"),
-      S("Deuda a largo plazo (FQ)"+tag(c),sum(c,["debt_nc","lease_nc"]),fmtB,true,false,false,"L","#4da3ff"),
-      S("Arrendamientos (FQ)"+tag(c),sum(c,["lease_c","lease_nc"]),fmtB,true,false,false,"L","#bb8fce")]));
+      S("Vence a corto plazo (FQ)"+tag(c),sum(c,["debt_c","lease_c"]),fmtCur(c),true,false,false,"L","#f1948a"),
+      S("Deuda a largo plazo (FQ)"+tag(c),sum(c,["debt_nc","lease_nc"]),fmtCur(c),true,false,false,"L","#4da3ff"),
+      S("Arrendamientos (FQ)"+tag(c),sum(c,["lease_c","lease_nc"]),fmtCur(c),true,false,false,"L","#bb8fce")]));
     add("Deuda neta / EBITDA",comps.map(c=>S("Deuda neta/EBITDA (LTM)"+tag(c),
       zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null&&cc.series.ebitda[i]>0?(cc.series.debt[i]-cc.series.cashst[i])/cc.series.ebitda[i]:null),fmtX,false,false,false,"L","#f7c948")));
     add("Cobertura de intereses",comps.map(c=>S("EBIT / intereses (LTM)"+tag(c),ratio(c,"ebit","interest"),fmtX,false,false,false,"L","#48c9b0")));
@@ -102,12 +110,12 @@ function buildPanels(){
       series.push(S("EV/EBITDA"+tag(c),evE,fmtX));
       if(!B){const st=stats(inRange(evE));if(st.med)series.push(S("Máx. EV/EBITDA",evE.map(p=>[p[0],st.max]),fmtX,false,false,true,"L","#e74c3c"),S("Mediana EV/EBITDA",evE.map(p=>[p[0],st.med]),fmtX,false,false,true,"L","#8a94a6"),S("Mín. EV/EBITDA",evE.map(p=>[p[0],st.min]),fmtX,false,false,true,"L","#2ecc71"));}
       series.push(S("FCF yield %"+tag(c),zip(c,null,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.fcf[i]!=null?100*cc.series.fcf[i]/m:null}),fmtP));
-      series.push(S("Rentabilidad dividendo %"+tag(c),zip(c,null,(cc,i)=>{const p=priceAt(cc,cc.dates[i]);return p&&cc.series.dps[i]!=null?100*cc.series.dps[i]/p:null}),fmtP));});
+      series.push(S("Rentabilidad dividendo %"+tag(c),zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]);return p&&cc.series.dps[i]!=null?100*cc.series.dps[i]/p:null}),fmtP));});
     add("Valoración",series);
   }else if(TAB==="Por acción"){add("Por acción",comps.flatMap(c=>[
-      S("EPS (LTM)"+tag(c),zip(c,"eps"),v=>"$"+fmtN(v)),
-      S("FCF por acción"+tag(c),ratio(c,"fcf","shares"),v=>"$"+fmtN(v)),
-      S("Dividendo por acción"+tag(c),zip(c,"dps"),v=>"$"+fmtN(v))]));
+      S("EPS (LTM)"+tag(c),zip(c,"eps"),finFmt(c)),
+      S("FCF por acción"+tag(c),ratio(c,"fcf","shares"),finFmt(c)),
+      S("Dividendo por acción"+tag(c),zip(c,"dps"),finFmt(c))]));
   }
   PANELS=P;
 }
@@ -138,17 +146,17 @@ function inRange(pts){
 function deudaInfo(el){
   const chips=compsInfo().map(c=>{
     const s=c.series;let i=s.debt.length-1;while(i>=0&&s.debt[i]==null)i--;
-    const tag=B?" "+c.ticker:"",chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
+    const tag=B?" "+c.ticker:"",chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`,fb=fmtCur(c);
     if(i<0)return chip("Deuda"+tag,"sin datos en la fuente");
     const net=s.cashst[i]!=null?s.debt[i]-s.cashst[i]:null;
     let nd=null;for(let j=i;j>=0;j--){if(s.debt[j]!=null&&s.cashst[j]!=null&&s.ebitda[j]>0){nd=(s.debt[j]-s.cashst[j])/s.ebitda[j];break}}
     let cov=null;for(let j=s.ebit.length-1;j>=0;j--){if(s.ebit[j]!=null&&s.interest[j]){cov=s.ebit[j]/s.interest[j];break}}
     const corto=[s.debt_c[i],s.lease_c[i]].filter(v=>v!=null);
     const cortoV=corto.length?corto.reduce((a,b)=>a+b,0):null;
-    return chip("Deuda total"+tag,fmtB(s.debt[i]))+chip("Deuda neta"+tag,fmtB(net))+
-      chip("Caja"+tag,fmtB(s.cashst[i]))+chip("Deuda neta/EBITDA"+tag,fmtX(nd))+
+    return chip("Deuda total"+tag,fb(s.debt[i]))+chip("Deuda neta"+tag,fb(net))+
+      chip("Caja"+tag,fb(s.cashst[i]))+chip("Deuda neta/EBITDA"+tag,fmtX(nd))+
       chip("Cobertura intereses"+tag,fmtX(cov))+
-      chip("Vence a corto"+tag,cortoV==null?"—":fmtB(cortoV)+(s.debt[i]?" ("+(100*cortoV/s.debt[i]).toFixed(0)+"%)":""))+
+      chip("Vence a corto"+tag,cortoV==null?"—":fb(cortoV)+(s.debt[i]?" ("+(100*cortoV/s.debt[i]).toFixed(0)+"%)":""))+
       chip("Dato"+tag,fmtDate(c.dates[i]));
   }).join("");
   el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Cómo leerla: deuda neta = deuda total (incluye arrendamientos) menos caja e inversiones a corto; si es negativa, la empresa tiene caja neta. Deuda neta/EBITDA dice cuántos años de EBITDA harían falta para pagarla (menos es más cómodo); cobertura = EBIT / intereses (más es más cómodo). «Vence a corto» es lo que el balance clasifica a menos de un año; el calendario de vencimientos año a año no consta en los datos gratuitos, así que no se inventa.</p>`;
@@ -164,14 +172,15 @@ function perInfo(){
     const chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
     const ap=approxForwardPE(c);
     return chip("PER actual"+tag,fmtX(cur))+(TAB==="PER vs Chart"?chip("Drawdown"+tag,fmtP(dd)):"")+
-      chip("PER forward aprox."+tag,ap?fmtX(ap.pe):"sin consenso");
+      chip(ap&&ap.consensus?"PER forward consenso":"PER forward aprox."+tag,ap?fmtX(ap.pe):"sin consenso");
   }).join("");
   const pe=peSeries(A),cur=pe.length?pe[pe.length-1][1]:null;
   let frase="";
   if(cur){frase=`${A.ticker} cotiza a ${fmtX(cur)} de PER trailing. Si el precio sube y el PER baja, el beneficio crece más rápido que la cotización; si ambos suben, manda el múltiplo.`}
   const apA=approxForwardPE(A);
-  const apTxt=apA?`PER forward aproximado ${fmtX(apA.pe)}: precio / (EPS del último trimestre ${fmtDate(apA.period)} × 4). No es consenso de analistas.`:
-    "Sin consenso de analistas en la fuente gratuita: no se inventa un PER forward. Cuando los datos incluyan el EPS trimestral presentado, se mostrará una aproximación anualizándolo.";
+  const apTxt=apA&&apA.consensus?`PER forward de consenso de analistas (Yahoo Finance, hoy): ${fmtX(apA.pe)}. Es una estimación, no el PER trailing del gráfico.`:
+    apA?`PER forward aproximado ${fmtX(apA.pe)}: precio / (EPS del último periodo ${fmtDate(apA.period)} × ${apA.ppy||4}). No es consenso de analistas.`:
+    "Sin consenso de analistas en la fuente gratuita: no se inventa un PER forward. Cuando los datos incluyan el EPS del periodo, se mostrará una aproximación anualizándolo.";
   el.innerHTML=`<div class="perchips">${chips}</div><p class="note">${apTxt}${TAB==="- PER"?"":" Precio blanco (log) y PER naranja superpuestos; drawdown debajo. "+frase}</p>`;
 }
 
@@ -335,7 +344,7 @@ async function renderRanking(){
   <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC")}${btn("mf","Margen FCF")}${btn("nd","Deuda neta/EBITDA")}${btn("growth","Crecimiento 5a")}</div>`;
   if(!rows.length)h+="<p class='note'>Sin empresas para clasificar todavía.</p>";
   else h+=`<div class="tblwrap"><table><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC</th><th>Margen FCF</th><th>Deuda neta/EBITDA</th><th>Ingresos CAGR 5a</th></tr>`+
-    rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${r.name}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</table></div>";
+    rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${esc(r.name)}${r.market?` <span class="badge">${esc(r.market)}</span>`:""}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</table></div>";
   $("extra").innerHTML=h;$("legend").innerHTML="";
   $("extra").querySelectorAll("[data-rank]").forEach(b=>b.onclick=()=>{RANK_SORT=b.dataset.rank;renderRanking()});
 }
@@ -351,7 +360,7 @@ function draw(){
   $("extra").innerHTML="";perInfo();
   if(TAB==="Tabla"){cv.style.display="none";renderTable();return}
   if(TAB==="Ranking calidad"){cv.style.display="none";renderRanking();return}
-  if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML="<p class='note'>Segmentos: esta versión pública no incluye el desglose por segmento/geografía; la empresa lo presenta en su informe anual en la SEC. El resto de plantillas sí está completo.</p>";return}
+  if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML=`<p class='note'>Segmentos: sin datos en esta versión pública${A.region==="eu"?" para Europa (la fuente europea no trae el desglose por segmento/geografía; consta en el informe anual de la empresa)":"; la empresa lo presenta en su informe anual en la SEC"}. El resto de plantillas funciona con lo que consta.</p>`;return}
   cv.style.display="block";
   const ph=H/PANELS.length;
   let common=null;
@@ -430,8 +439,9 @@ function renderLegend(){
 function renderTable(){
   const years={};A.dates.forEach((d,i)=>{const y=d.slice(0,4);if(!years[y]||A.series.rev[i]!=null)years[y]=i});
   const ys=Object.keys(years).sort().slice(-10);
-  const rows=[["Ingresos","rev",fmtB],["EBIT","ebit",fmtB],["Beneficio neto","net",fmtB],["CFO","cfo",fmtB],["FCF","fcf",fmtB],
-    ["CAPEX","capex",fmtB],["Margen EBIT",null,null],["EPS","eps",v=>"$"+fmtN(v)],["Dividendo/acción","dps",v=>"$"+fmtN(v)],["Acciones","shares",v=>(v/1e6).toFixed(0)+" M"]];
+  const fb=fmtCur(A);
+  const rows=[["Ingresos","rev",fb],["EBIT","ebit",fb],["Beneficio neto","net",fb],["CFO","cfo",fb],["FCF","fcf",fb],
+    ["CAPEX","capex",fb],["Margen EBIT",null,null],["EPS","eps",finFmt(A)],["Dividendo/acción","dps",finFmt(A)],["Acciones","shares",v=>(v/1e6).toFixed(0)+" M"]];
   let h="<div class='tblwrap'><table><tr><th></th>"+ys.map(y=>`<th>${y}</th>`).join("")+"</tr>";
   rows.forEach(([n,k,f])=>{h+=`<tr><td>${n}</td>`+ys.map(y=>{const i=years[y];
     const v=k?A.series[k][i]:(A.series.rev[i]?100*A.series.ebit[i]/A.series.rev[i]:null);
@@ -442,7 +452,9 @@ function cagr(comp,key,years){const s=comp.series[key],dates=comp.dates;let li=-
   for(let i=s.length-1;i>=0;i--)if(s[i]!=null){li=i;break}if(li<0)return null;
   const target=new Date(dates[li]);target.setFullYear(target.getFullYear()-years);
   let bi=-1,bd=1e18;dates.forEach((d,i)=>{if(s[i]!=null){const dd=Math.abs(new Date(d)-target);if(dd<bd){bd=dd;bi=i}}});
-  if(bi<0||s[bi]<=0||s[li]<=0)return null;return 100*(Math.pow(s[li]/s[bi],1/years)-1)}
+  if(bi<0||s[bi]<=0||s[li]<=0)return null;
+  if((new Date(dates[li])-new Date(dates[bi]))< (years-1.2)*365*864e5)return null;
+  return 100*(Math.pow(s[li]/s[bi],1/years)-1)}
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SECTORES={"Technology":"tecnología","Financial Services":"servicios financieros","Healthcare":"salud","Consumer Cyclical":"consumo discrecional","Consumer Defensive":"consumo defensivo","Communication Services":"servicios de comunicación","Industrials":"industria","Energy":"energía","Basic Materials":"materiales básicos","Real Estate":"inmobiliario","Utilities":"servicios públicos"};
@@ -450,29 +462,32 @@ const INDUSTRIAS={"Information Technology Services":"servicios de tecnología de
 function descripcion(){
   const pr=A.profile||{};
   const sector=SECTORES[pr.sector]||pr.sector, industria=INDUSTRIAS[pr.industry]||pr.industry;
-  if(!sector&&!industria&&!pr.description_en)
-    return `<div class="desc">Descripción aún no disponible en los datos; se añadirá en la próxima actualización diaria.</div>`;
+  if(!sector&&!industria&&!pr.description_en){
+    const notas=(A.notes&&A.notes.length)?`<details class="covnotes"><summary>Cobertura y limitaciones de los datos</summary>${A.notes.map(n=>`<p class="note">${esc(n)}</p>`).join("")}</details>`:"";
+    return `<div class="desc">Descripción aún no disponible en los datos; se añadirá en la próxima actualización diaria.</div>${notas}`;
+  }
   let txt="";
   if(industria&&sector)txt=`Empresa de ${industria}, dentro del sector de ${sector}.`;
   else if(industria)txt=`Empresa de ${industria}.`;
   else if(sector)txt=`Empresa del sector de ${sector}.`;
   if(pr.employees)txt+=` Empleados: ${Number(pr.employees).toLocaleString("es-ES")}.`;
-  const PAISES={"United States":"Estados Unidos","Ireland":"Irlanda","United Kingdom":"Reino Unido","Canada":"Canadá","Netherlands":"Países Bajos","Switzerland":"Suiza","Germany":"Alemania","France":"Francia","Spain":"España","Bermuda":"Bermudas","Cayman Islands":"Islas Caimán","China":"China","Japan":"Japón","India":"India","Israel":"Israel","Australia":"Australia","Brazil":"Brasil","Mexico":"México"};
+  const PAISES={"United States":"Estados Unidos","Ireland":"Irlanda","United Kingdom":"Reino Unido","Canada":"Canadá","Netherlands":"Países Bajos","Switzerland":"Suiza","Germany":"Alemania","France":"Francia","Spain":"España","Italy":"Italia","Finland":"Finlandia","Norway":"Noruega","Luxembourg":"Luxemburgo","Bermuda":"Bermudas","Cayman Islands":"Islas Caimán","China":"China","Japan":"Japón","India":"India","Israel":"Israel","Australia":"Australia","Brazil":"Brasil","Mexico":"México"};
   if(pr.country)txt+=` País según la fuente: ${PAISES[pr.country]||pr.country}.`;
   const fuente=pr.source?` <span class="src">Fuente: ${esc(pr.source)}.</span>`:"";
   const mas=pr.description_en?`<button id="descmore" type="button">Ver más</button><div class="full" id="descfull" hidden>${esc(pr.description_en)}</div>`:"";
-  return `<div class="desc">${esc(txt)}${fuente}${mas}</div>`;
+  const notas=(A.notes&&A.notes.length)?`<details class="covnotes"><summary>Cobertura y limitaciones de los datos</summary>${A.notes.map(n=>`<p class="note">${esc(n)}</p>`).join("")}</details>`:"";
+  return `<div class="desc">${esc(txt)}${fuente}${mas}</div>${notas}`;
 }
 function header(){
   const p=A.price[A.price.length-1];
-  $("company").innerHTML=`<span class="name">${esc(A.name)}</span> <span class="tick">${A.ticker}${B?" · vs "+B.ticker:""}</span><span class="price">$${p?p[1].toFixed(2):"—"}</span><span class="pdate">${p?p[0]:""}</span>`;
+  $("company").innerHTML=`<span class="name">${esc(A.name)}</span> <span class="tick">${A.ticker}${A.market?" · "+esc(A.market):""}${B?" · vs "+B.ticker:""}</span><span class="price">${symOf(A.currency)}${p?p[1].toFixed(2):"—"}</span><span class="pdate">${p?p[0]:""}</span>`;
   $("desc").innerHTML=descripcion();
   const dm=$("descmore");if(dm)dm.onclick=()=>{const f=$("descfull");f.hidden=!f.hidden;dm.textContent=f.hidden?"Ver más":"Ver menos"};
   const i=A.dates.length-1, s=A.series;
-  const nd=s.ebitda[i]?((last(s.debt)||0)-(last(s.cashst)||0))/last(s.ebitda):null;
-  const cov=last(s.interest)?last(s.ebit)/last(s.interest):null;
-  const mf=last(s.rev)?100*last(s.fcf)/last(s.rev):null;
-  const roic=100*last(s.ebit)/(((last(s.debt)||0)+(last(s.equity)||0))||1);
+  const nd=last(s.ebitda)>0&&last(s.debt)!=null?((last(s.debt)||0)-(last(s.cashst)||0))/last(s.ebitda):null;
+  const cov=last(s.interest)&&last(s.ebit)!=null?last(s.ebit)/last(s.interest):null;
+  const mf=last(s.rev)&&last(s.fcf)!=null?100*last(s.fcf)/last(s.rev):null;
+  const roic=last(s.ebit)!=null?100*last(s.ebit)/(((last(s.debt)||0)+(last(s.equity)||0))||1):null;
   const sh=s.shares.filter(v=>v!=null), dil=sh.length>20?100*(sh[sh.length-1]/sh[sh.length-21]-1):null;
   const chip=(n,v,f,cls)=>`<span class="chip"><span class="dot ${cls}"></span>${n} <b>${f(v)}</b></span>`;
   $("metrics").innerHTML=
@@ -481,7 +496,7 @@ function header(){
     chip("Deuda/EBITDA",nd,fmtX,nd==null?"a":nd<1?"g":nd<3?"a":"r")+
     chip("Cobertura",cov,fmtX,cov==null?"a":cov>8?"g":cov>3?"a":"r")+
     chip("Margen FCF",mf,fmtP,mf==null?"a":mf>15?"g":mf>5?"a":"r")+
-    chip("ROIC",roic,fmtP,roic>15?"g":roic>8?"a":"r")+
+    chip("ROIC",roic,fmtP,roic==null?"a":roic>15?"g":roic>8?"a":"r")+
     chip("Acciones 5a",dil,fmtP,dil==null?"a":dil<0?"g":dil<5?"a":"r");
   const isFav=favs().includes(A.ticker);
   $("fav").textContent=isFav?"★ Favorito":"☆ Favorito";$("fav").classList.toggle("on",isFav);
@@ -498,30 +513,31 @@ async function load(ticker,slot){
   const rec=[ticker,...recents().filter(t=>t!==ticker)].slice(0,8);LS.set("gv-recents",rec);
   FOCUS=null;SEL=null;header();draw();
 }
+const normQ=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’`]/g,"").toLowerCase();
 function wireSearch(input,sug,slot){
   let items=[],sel=-1;
-  const nameOf=t=>(INDEX.find(c=>c.ticker===t)||{}).name||"";
+  const entryOf=t=>INDEX.find(c=>c.ticker===t)||{ticker:t,name:""};
   function render(list){
     items=list;sel=list.length?0:-1;
     let lastGroup="";
     sug.innerHTML=list.map((c,i)=>{
       const head=c.group&&c.group!==lastGroup?`<div class="sughead">${c.group}</div>`:"";lastGroup=c.group||lastGroup;
-      return head+`<div data-i="${i}" class="${i===sel?"sel":""}">${favs().includes(c.ticker)?'<span class="star">★</span> ':""}<b>${c.ticker}</b> <span>${c.name}</span></div>`;
+      return head+`<div data-i="${i}" class="${i===sel?"sel":""}">${favs().includes(c.ticker)?'<span class="star">★</span> ':""}<b>${c.ticker}</b> <span>${esc(c.name)}</span>${c.market?` <span class="badge">${esc(c.market)}${c.currency?" · "+esc(c.currency):""}</span>`:""}</div>`;
     }).join("");
     sug.style.display=list.length?"block":"none";
     sug.querySelectorAll("[data-i]").forEach(d=>d.onclick=()=>pick(items[+d.dataset.i]));
   }
   function pick(c){if(!c)return;input.value=c.ticker;sug.style.display="none";load(c.ticker,slot)}
   function show(){
-    const q=input.value.trim().toLowerCase();
+    const q=normQ(input.value.trim());
     if(!q){
-      const f=favs().map(t=>({ticker:t,name:nameOf(t),group:"Favoritos"}));
-      const r=recents().filter(t=>!favs().includes(t)).map(t=>({ticker:t,name:nameOf(t),group:"Recientes"}));
+      const f=favs().map(t=>({...entryOf(t),group:"Favoritos"}));
+      const r=recents().filter(t=>!favs().includes(t)).map(t=>({...entryOf(t),group:"Recientes"}));
       render([...f,...r].slice(0,10));return;
     }
-    const rank=c=>c.ticker.toLowerCase()===q?0:c.ticker.toLowerCase().startsWith(q)?1:
-      c.name.toLowerCase().startsWith(q)?2:3;
-    const hits=INDEX.filter(c=>c.ticker.toLowerCase().includes(q)||c.name.toLowerCase().includes(q))
+    const rank=c=>normQ(c.ticker)===q?0:normQ(c.ticker).startsWith(q)?1:
+      normQ(c.name).startsWith(q)?2:c.region==="eu"?3:4;
+    const hits=INDEX.filter(c=>normQ(c.ticker).includes(q)||normQ(c.name).includes(q))
       .sort((a,b)=>rank(a)-rank(b)||a.ticker.localeCompare(b.ticker)).slice(0,8);
     render(hits);
   }
@@ -588,7 +604,7 @@ function showTip(panel,mx,my,date){
   const earn=(panel._earnings||[]).filter(e=>Math.abs(e.x-mx)<=9).sort((a,b)=>Math.abs(a.x-mx)-Math.abs(b.x-mx)).slice(0,1);
   earn.forEach(e=>rows.push(`<div class="tip-row earn" style="--c:#f7c948"><span class="tip-dot"></span>
     <span class="tip-main"><span class="tip-label">${e.kind} ${e.ticker} · ${fmtDate(e.period)}</span>
-    <span class="tip-value">Ing. ${e.rev==null?"—":fmtB(e.rev)} · EPS ${e.eps==null?"—":"$"+fmtN(e.eps)}</span></span></div>`));
+    <span class="tip-value">Ing. ${e.rev==null?"—":fmtB(e.rev,symOf((CACHE[e.ticker]||{}).fin_currency||(CACHE[e.ticker]||{}).currency))} · EPS ${e.eps==null?"—":symOf((CACHE[e.ticker]||{}).fin_currency||(CACHE[e.ticker]||{}).currency)+fmtN(e.eps)}</span></span></div>`));
   const tip=$("tip");
   // Dos columnas solo si el área de trazado da para un tooltip ancho de
   // verdad; si no, una columna. Antes se forzaban dos columnas dentro de
@@ -666,7 +682,9 @@ document.addEventListener("fullscreenchange",()=>setTimeout(()=>A&&draw(),60));
 addEventListener("resize",()=>A&&draw());
 (async()=>{
   const idx=await(await fetch("data/index.json")).json();INDEX=idx.companies;
-  $("coverage").textContent=`${INDEX.length} empresas · ${idx.updated}`;$("coverage").title=`${INDEX.length} empresas (S&P 500), datos actualizados el ${idx.updated}, actualización diaria automática`;
+  const nEu=INDEX.filter(c=>c.region==="eu").length;
+  $("coverage").textContent=`${INDEX.length} empresas · ${idx.updated}`;
+  $("coverage").title=`${INDEX.length} empresas: ${INDEX.length-nEu} de EE. UU. (S&P 500, SEC EDGAR) y ${nEu} europeas (IBEX 35 y grandes europeas, StockAnalysis), datos actualizados el ${idx.updated}, actualización diaria automática`;
   wireSearch($("q"),$("sug"),1);wireSearch($("q2"),$("sug2"),2);tabs();
   await load("ACN",1);
 })();

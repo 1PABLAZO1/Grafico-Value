@@ -14,6 +14,8 @@ input:focus{border-color:var(--acc)}
 .sug{position:absolute;z-index:50;left:0;right:0;top:34px;background:#10151f;border:1px solid var(--line);border-radius:6px;overflow:hidden;display:none;box-shadow:0 12px 30px rgba(0,0,0,.6)}
 .sug div{padding:6px 9px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sug .sughead{padding:5px 9px 2px;color:var(--mut);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;cursor:default}
+.badge{display:inline-block;border:1px solid #2c3a57;border-radius:999px;padding:0 6px;font-size:10px;color:#9fb4d8;vertical-align:1px}
+.covnotes{margin:0 0 5px;color:#667386;font-size:11px}.covnotes summary{cursor:pointer;color:#8b96a8}.covnotes p{margin:3px 0;max-width:1100px}
 .sug div.sel{background:#1d2c47}.sug .star{color:#f7c948}.sug div:hover{background:#162033}.sug b{color:#fff}.sug span{color:var(--mut)}
 #company{flex:1;text-align:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #company .name{font-size:14px;font-weight:700;letter-spacing:.01em}
@@ -111,11 +113,11 @@ td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
 <div id="subbar"><nav class="ranges" id="ranges"></nav><div id="metrics"></div></div>
 <div id="layout">
 <aside id="sidebar"><h2>MIS PLANTILLAS</h2><nav id="tabs"></nav>
-<p id="sources">SEC EDGAR + Yahoo Finance. LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso. Rombos = resultados. Favoritos, recientes y notas solo en este navegador. Arrastra para medir un tramo; Esc quita la selección.</p></aside>
+<p id="sources">EE. UU.: SEC EDGAR. Europa (IBEX 35 y grandes europeas): StockAnalysis. Precio: Yahoo Finance. LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso salvo donde se indica consenso. Rombos = resultados (en Europa, fin de periodo). Favoritos, recientes y notas solo en este navegador. Arrastra para medir un tramo; Esc quita la selección.</p></aside>
 <main>
 <div id="desc"></div>
 <div id="notes"></div>
 <div id="chartwrap"><div id="legend"></div><div id="perinfo"></div><canvas id="cv" height="520"></canvas><div id="tip"></div><div id="extra"></div></div>
 </main>
 </div>
-<script src="app.js?v=20261222-tooltip-deuda"></script></body></html>
+<script src="app.js?v=20261222-europa"></script></body></html>
