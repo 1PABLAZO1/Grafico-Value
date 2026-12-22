@@ -5,7 +5,7 @@ let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=
 const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 let RANK_SORT="score";
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
-const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos","Ranking calidad"];
+const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","Deuda","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos","Ranking calidad"];
 const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
 function last(arr){for(let i=arr.length-1;i>=0;i--)if(arr[i]!=null)return arr[i];return null}
@@ -78,6 +78,20 @@ function buildPanels(){
     add("Deuda y caja",[S("Total Debt (FQ)",zip(c,"debt"),fmtB,true),S("Cash/ST Investments (FQ)",zip(c,"cashst"),fmtB,true)]);
     add("Ratios",[S("EBIT / IE (LTM)",ratio(c,"ebit","interest"),fmtX),S("Net Debt / EBITDA (LTM)",zip(c,null,(cc,i)=>cc.series.ebitda[i]?((cc.series.debt[i]||0)-(cc.series.cashst[i]||0))/cc.series.ebitda[i]:null),fmtX)]);
     add("Capital circulante",[S("Working Capital (FQ)",zip(c,"wc"),fmtB,true),S("Net WC (FQ)",zip(c,"netwc"),fmtB,true)]);
+  }else if(TAB==="Deuda"){
+    const sum=(c,keys)=>zip(c,null,(cc,i)=>{const vs=keys.map(k=>cc.series[k][i]).filter(v=>v!=null);return vs.length?vs.reduce((a,b)=>a+b,0):null});
+    const net=c=>zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null?cc.series.debt[i]-cc.series.cashst[i]:null);
+    add("Deuda y caja",comps.flatMap(c=>[
+      S("Deuda total (FQ)"+tag(c),zip(c,"debt"),fmtB,true,false,false,"L","#e74c3c"),
+      S("Deuda neta (FQ)"+tag(c),net(c),fmtB,true,false,false,"L","#f59e0b"),
+      S("Caja e inv. a corto (FQ)"+tag(c),zip(c,"cashst"),fmtB,true,false,false,"L","#2ecc71")]));
+    add("Corto frente a largo plazo",comps.flatMap(c=>[
+      S("Vence a corto plazo (FQ)"+tag(c),sum(c,["debt_c","lease_c"]),fmtB,true,false,false,"L","#f1948a"),
+      S("Deuda a largo plazo (FQ)"+tag(c),sum(c,["debt_nc","lease_nc"]),fmtB,true,false,false,"L","#4da3ff"),
+      S("Arrendamientos (FQ)"+tag(c),sum(c,["lease_c","lease_nc"]),fmtB,true,false,false,"L","#bb8fce")]));
+    add("Deuda neta / EBITDA",comps.map(c=>S("Deuda neta/EBITDA (LTM)"+tag(c),
+      zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null&&cc.series.ebitda[i]>0?(cc.series.debt[i]-cc.series.cashst[i])/cc.series.ebitda[i]:null),fmtX,false,false,false,"L","#f7c948")));
+    add("Cobertura de intereses",comps.map(c=>S("EBIT / intereses (LTM)"+tag(c),ratio(c,"ebit","interest"),fmtX,false,false,false,"L","#48c9b0")));
   }else if(TAB==="- Retornos"){add("Retornos",comps.flatMap(c=>[
       S("ROIC (LTM)"+tag(c),ratio(c,"ebit",(cc,i)=>(cc.series.debt[i]||0)+(cc.series.equity[i]||0),100),fmtP),
       S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP),S("ROA (LTM)"+tag(c),ratio(c,"net","assets",100),fmtP)]));
@@ -121,8 +135,27 @@ function inRange(pts){
   if(out.length===1){const i=pts.indexOf(out[0]);if(i>0)return[pts[i-1],out[0]]}
   return out;
 }
+function deudaInfo(el){
+  const chips=compsInfo().map(c=>{
+    const s=c.series;let i=s.debt.length-1;while(i>=0&&s.debt[i]==null)i--;
+    const tag=B?" "+c.ticker:"",chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
+    if(i<0)return chip("Deuda"+tag,"sin datos en la fuente");
+    const net=s.cashst[i]!=null?s.debt[i]-s.cashst[i]:null;
+    let nd=null;for(let j=i;j>=0;j--){if(s.debt[j]!=null&&s.cashst[j]!=null&&s.ebitda[j]>0){nd=(s.debt[j]-s.cashst[j])/s.ebitda[j];break}}
+    let cov=null;for(let j=s.ebit.length-1;j>=0;j--){if(s.ebit[j]!=null&&s.interest[j]){cov=s.ebit[j]/s.interest[j];break}}
+    const corto=[s.debt_c[i],s.lease_c[i]].filter(v=>v!=null);
+    const cortoV=corto.length?corto.reduce((a,b)=>a+b,0):null;
+    return chip("Deuda total"+tag,fmtB(s.debt[i]))+chip("Deuda neta"+tag,fmtB(net))+
+      chip("Caja"+tag,fmtB(s.cashst[i]))+chip("Deuda neta/EBITDA"+tag,fmtX(nd))+
+      chip("Cobertura intereses"+tag,fmtX(cov))+
+      chip("Vence a corto"+tag,cortoV==null?"—":fmtB(cortoV)+(s.debt[i]?" ("+(100*cortoV/s.debt[i]).toFixed(0)+"%)":""))+
+      chip("Dato"+tag,fmtDate(c.dates[i]));
+  }).join("");
+  el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Cómo leerla: deuda neta = deuda total (incluye arrendamientos) menos caja e inversiones a corto; si es negativa, la empresa tiene caja neta. Deuda neta/EBITDA dice cuántos años de EBITDA harían falta para pagarla (menos es más cómodo); cobertura = EBIT / intereses (más es más cómodo). «Vence a corto» es lo que el balance clasifica a menos de un año; el calendario de vencimientos año a año no consta en los datos gratuitos, así que no se inventa.</p>`;
+}
 function perInfo(){
-  const el=$("perinfo");if(TAB!=="PER vs Chart"&&TAB!=="- PER"){el.innerHTML="";return}
+  const el=$("perinfo");if(TAB==="Deuda"){deudaInfo(el);return}
+  if(TAB!=="PER vs Chart"&&TAB!=="- PER"){el.innerHTML="";return}
   const chips=compsInfo().map(c=>{
     const pe=inRange(peSeries(c)),pr=inRange(c.price);
     const cur=pe.length?pe[pe.length-1][1]:null,price=pr.length?pr[pr.length-1][1]:null;
@@ -552,23 +585,37 @@ function showTip(panel,mx,my,date){
       <span class="tip-main"><span class="tip-label">${s.name}</span>
       <span class="tip-value">${String(s.fmt(p[1])).replace(".",",")}</span></span>${delta}</div>`;
   }).filter(Boolean);
-  const earn=(panel._earnings||[]).filter(e=>Math.abs(e.x-mx)<=9);
-  earn.forEach(e=>rows.push(`<div class="tip-row" style="--c:#f7c948"><span class="tip-dot"></span>
+  const earn=(panel._earnings||[]).filter(e=>Math.abs(e.x-mx)<=9).sort((a,b)=>Math.abs(a.x-mx)-Math.abs(b.x-mx)).slice(0,1);
+  earn.forEach(e=>rows.push(`<div class="tip-row earn" style="--c:#f7c948"><span class="tip-dot"></span>
     <span class="tip-main"><span class="tip-label">${e.kind} ${e.ticker} · ${fmtDate(e.period)}</span>
     <span class="tip-value">Ing. ${e.rev==null?"—":fmtB(e.rev)} · EPS ${e.eps==null?"—":"$"+fmtN(e.eps)}</span></span></div>`));
   const tip=$("tip");
-  tip.innerHTML=`<div class="tip-head">${fmtDate(best)}</div><div class="tip-rows${rows.length>6&&rect.width>620?" wide":""}">${rows.join("")}</div>`;
+  // Dos columnas solo si el área de trazado da para un tooltip ancho de
+  // verdad; si no, una columna. Antes se forzaban dos columnas dentro de
+  // un max-width de 340px y la columna derecha quedaba recortada.
+  const plotW=Math.max(120,right-left);
+  const wide=rows.length>6&&plotW>=560;
+  tip.innerHTML=`<div class="tip-head">${fmtDate(best)}</div><div class="tip-rows${wide?" wide":""}">${rows.join("")}</div>`;
   tip.style.display="block";
-  const tw=tip.offsetWidth||260,th=tip.offsetHeight||120;
+  tip.style.width=wide?Math.min(540,plotW-12)+"px":"";
+  tip.style.maxWidth=Math.min(340,plotW-12)+"px";
+  if(wide)tip.style.maxWidth=Math.min(540,plotW-12)+"px";
+  tip.style.minWidth=Math.min(180,plotW-12)+"px";
+  tip.style.maxHeight=Math.max(80,rect.height-8)+"px";
+  let tw=tip.offsetWidth||260,th=tip.offsetHeight||120;
+  if(th>rect.height-12){tip.classList.add("compact");tw=tip.offsetWidth||tw;th=tip.offsetHeight||th}
+  else tip.classList.remove("compact");
   const ox=cv.offsetLeft,oy=cv.offsetTop;
-  // Nunca tapar las cajas del eje derecho: el tooltip vive dentro del área de trazado.
-  const maxLeft=ox+Math.max(left,right-tw-10);
-  let lx=mx+18;
-  if(lx+tw>right-6)lx=mx-tw-18;
-  lx=Math.max(ox+4,Math.min(ox+lx,maxLeft));
-  let ly=my+16;
-  if(ly+th>rect.height-6)ly=my-th-16;
-  ly=Math.max(oy+4,Math.min(oy+ly,oy+rect.height-th-6));
+  // Nunca tapar las cajas del eje derecho: el tooltip entero vive dentro
+  // del área de trazado [left,right] en cualquier posición del cursor.
+  const minL=ox+left+4,maxL=Math.max(minL,ox+right-tw-4);
+  let lx=ox+mx+18;
+  if(lx>maxL)lx=ox+mx-tw-18;
+  lx=Math.max(minL,Math.min(lx,maxL));
+  const minT=oy+4,maxT=Math.max(minT,oy+rect.height-th-4);
+  let ly=oy+my+16;
+  if(ly>maxT)ly=oy+my-th-16;
+  ly=Math.max(minT,Math.min(ly,maxT));
   tip.style.left=lx+"px";tip.style.top=ly+"px";
 }
 $("cv").addEventListener("pointermove",e=>{

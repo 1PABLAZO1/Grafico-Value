@@ -65,13 +65,15 @@ canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
 #tip{position:absolute;pointer-events:none;max-height:calc(100% - 12px);overflow:hidden;background:rgba(8,11,17,.97);border:1px solid #27334a;border-radius:7px;padding:8px 10px 6px;display:none;z-index:20;box-shadow:0 12px 30px rgba(0,0,0,.6);min-width:min(180px,86vw);max-width:min(86vw,340px)}
 .tip-head{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);padding-bottom:5px;margin-bottom:1px;border-bottom:1px solid #1d2739}
 .tip-rows{display:flex;flex-direction:column}
-.tip-rows.wide{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
-.tip-row{display:flex;align-items:center;gap:7px;padding:4px 0;border-bottom:1px solid rgba(27,34,46,.7)}
+.tip-rows.wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px}
+.tip-row{display:flex;align-items:center;gap:7px;padding:4px 0;min-width:0;border-bottom:1px solid rgba(27,34,46,.7)}
 .tip-row:last-child{border-bottom:none}
 .tip-dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
 .tip-main{display:flex;flex-direction:column;line-height:1.15;min-width:0;flex:1}
-.tip-label{font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tip-value{font-size:14px;font-weight:750;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tip-label{font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--c);white-space:normal;overflow-wrap:anywhere}
+.tip-value{font-size:14px;font-weight:750;color:#fff;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+.tip-row.earn{grid-column:1/-1}
+#tip.compact .tip-row{padding:2px 0}#tip.compact .tip-value{font-size:12px}
 .tip-delta{font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tip-delta.up{color:#2ecc71}.tip-delta.down{color:#ff7a6b}
 table{border-collapse:collapse;width:100%;font-size:12px}td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -116,4 +118,4 @@ td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
 <div id="chartwrap"><div id="legend"></div><div id="perinfo"></div><canvas id="cv" height="520"></canvas><div id="tip"></div><div id="extra"></div></div>
 </main>
 </div>
-<script src="app.js?v=20261222-koyfin"></script></body></html>
+<script src="app.js?v=20261222-tooltip-deuda"></script></body></html>
