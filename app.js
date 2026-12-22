@@ -5,7 +5,7 @@ let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=
 const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 let RANK_SORT="score";
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
-const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Ranking calidad","Segmentos"];
+const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos","Ranking calidad"];
 const fmtB=v=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M$":Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M$":v.toFixed(0)+" $");
 const fmtX=v=>v==null?"—":v.toFixed(1)+"x", fmtP=v=>v==null?"—":v.toFixed(1)+"%", fmtN=v=>v==null?"—":v.toFixed(2);
 function last(arr){for(let i=arr.length-1;i>=0;i--)if(arr[i]!=null)return arr[i];return null}
@@ -139,9 +139,7 @@ function perInfo(){
   const apA=approxForwardPE(A);
   const apTxt=apA?`PER forward aproximado ${fmtX(apA.pe)}: precio / (EPS del último trimestre ${fmtDate(apA.period)} × 4). No es consenso de analistas.`:
     "Sin consenso de analistas en la fuente gratuita: no se inventa un PER forward. Cuando los datos incluyan el EPS trimestral presentado, se mostrará una aproximación anualizándolo.";
-  el.innerHTML=`<div class="perchips">${chips}</div><p class="note" style="padding:2px 2px 4px">${apTxt}</p>`+(TAB==="- PER"?"":`
-  <p class="note" style="padding:6px 2px 0"><b>Cómo leerlo:</b> precio en blanco (escala logarítmica) y PER trailing actual en naranja superpuestos, con doble eje a la derecha en el mismo gráfico, con el mismo eje de fechas y cursor sincronizado; el drawdown va debajo. Compara si las subidas del precio vienen del beneficio o de pagar un múltiplo mayor.</p>
-  <p class="note" style="padding:2px 2px 8px">${frase}</p>`);
+  el.innerHTML=`<div class="perchips">${chips}</div><p class="note">${apTxt}${TAB==="- PER"?"":" Precio blanco (log) y PER naranja superpuestos; drawdown debajo. "+frase}</p>`;
 }
 
 const REF=/^(High|Low|Mediana|Máx\.|Mín\.)/;
@@ -311,9 +309,12 @@ async function renderRanking(){
 function draw(){
   buildPanels();renderLegend();
   const cv=$("cv"),wrap=$("chartwrap"),dpr=devicePixelRatio||1;
-  const W=wrap.clientWidth-20,H=(TAB==="Balance"||TAB==="PER vs Chart")?640:520;
+  const W=Math.max(280,wrap.clientWidth-12);
+  const vh=document.fullscreenElement?innerHeight-70:innerHeight-238;
+  let H=Math.max(innerWidth<=820?380:440,Math.min(820,vh));
+  if(TAB==="Balance"||TAB==="PER vs Chart")H=Math.round(H*1.12);
   cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+"px";
-  const x=cv.getContext("2d");x.scale(dpr,dpr);x.clearRect(0,0,W,H);
+  const x=cv.getContext("2d");x.scale(dpr,dpr);x.fillStyle="#05070a";x.fillRect(0,0,W,H);
   $("extra").innerHTML="";perInfo();
   if(TAB==="Tabla"){cv.style.display="none";renderTable();return}
   if(TAB==="Ranking calidad"){cv.style.display="none";renderRanking();return}
@@ -323,8 +324,8 @@ function draw(){
   let common=null;
   if(TAB==="PER vs Chart"){const pr=inRange(A.price);if(pr.length)common=[new Date(pr[0][0]),new Date(pr[pr.length-1][0])]}
   PANELS.forEach((panel,pi)=>{
-    const top=pi*ph+22,bot=(pi+1)*ph-24,left=8,right=panel.dual?W-150:(panel.series.some(s=>s.area)?W-90:W-82);
-    x.fillStyle="#93a1b8";x.font="12px system-ui";x.fillText(panel.title,left,pi*ph+15);
+    const top=pi*ph+20,bot=(pi+1)*ph-22,left=6,right=panel.dual?W-142:(panel.series.some(s=>s.area)?W-86:W-76);
+    x.fillStyle="#8b96a8";x.font="600 11px system-ui";x.fillText(panel.title.toUpperCase(),left,pi*ph+13);
     let all=[];panel.series.forEach(s=>{s._pts=inRange(s.pts);all=all.concat(s._pts)});
     if(!all.length){x.fillText("Sin datos",left,top+20);return}
     // Sin zoom al enfocar: la escala siempre se calcula con todas las
@@ -346,8 +347,8 @@ function draw(){
     const dates=all.map(p=>p[0]).sort(),rc=rangeCut();
     const d0=common?common[0]:(rc?new Date(Math.min(rc,new Date(dates[0]))):new Date(dates[0])),d1=common?common[1]:(rc?new Date(REF_DATE):new Date(dates[dates.length-1]));
     const X=d=>left+(right-left)*(new Date(d)-d0)/Math.max(1,(d1-d0));
-    x.strokeStyle="#232c40";x.fillStyle="#93a1b8";x.font="11px system-ui";
-    for(let g=0;g<=4;g++){const y=bot-(bot-top)*g/4;x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.35;x.stroke();x.globalAlpha=1;
+    x.strokeStyle="#1b222e";x.fillStyle="#77839a";x.font="10.5px system-ui";
+    for(let g=0;g<=4;g++){const y=bot-(bot-top)*g/4;x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.55;x.stroke();x.globalAlpha=1;
       if(panel.dual){
         const vl=log?Math.exp(Math.log(mn)+(Math.log(mx)-Math.log(mn))*g/4):mn+(mx-mn)*g/4;
         const vr=scales.R.mn+(scales.R.mx-scales.R.mn)*g/4;
@@ -365,12 +366,12 @@ function draw(){
     x.save();x.beginPath();x.rect(left,top,right-left,bot-top);x.clip();
     panel.series.forEach((s,si)=>{
       const col=s.col||COLORS[(PANELS.slice(0,pi).reduce((n,p)=>n+p.series.length,0)+si)%COLORS.length];s._col=col;
-      const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.10:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?3.2:(panel.dual?1.4:1.5);
+      const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.10:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?2.4:1.2;
       x.shadowColor=FOCUS===s.name?col:"transparent";x.shadowBlur=FOCUS===s.name?7:0;
       x.beginPath();let started=false;
       const sc=scOf(s);s._pts.forEach(p=>{const px=X(p[0]),py=sc.Y(p[1]);if(!started){x.moveTo(px,py);started=true}else x.lineTo(px,py)});
       if(s.area&&s._pts.length){x.save();x.lineTo(X(s._pts[s._pts.length-1][0]),Y(Math.max(0,mn)));x.lineTo(X(s._pts[0][0]),Y(Math.max(0,mn)));x.closePath();
-        x.fillStyle=col;x.globalAlpha=dim?0.02:(FOCUS===s.name?0.24:0.15);x.fill();x.restore();x.globalAlpha=dim?0.10:1;
+        x.fillStyle=col;x.globalAlpha=dim?0.02:(FOCUS===s.name?0.20:0.11);x.fill();x.restore();x.globalAlpha=dim?0.10:1;
         x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
       x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;x.shadowBlur=0;x.shadowColor="transparent";
     });
@@ -383,7 +384,7 @@ function draw(){
 }
 function renderLegend(){
   const el=$("legend");el.innerHTML="";
-  if(FOCUS){const b=document.createElement("button");b.textContent="Ver todo";b.onclick=()=>{FOCUS=null;draw()};el.appendChild(b)}
+  if(FOCUS){const b=document.createElement("button");b.textContent="Ver todo";b.className="tbtn";b.onclick=()=>{FOCUS=null;draw()};el.appendChild(b)}
   PANELS.forEach(p=>p.series.forEach((s,si)=>{
     const pts=inRange(s.pts),v=pts.length?pts[pts.length-1][1]:null;
     const d=document.createElement("div");d.className="leg"+(FOCUS===s.name?" focus":FOCUS?" dim":"");
@@ -431,10 +432,8 @@ function descripcion(){
 }
 function header(){
   const p=A.price[A.price.length-1];
-  $("head").innerHTML=`<div class="name">${esc(A.name)} <span class="meta">${A.ticker}${B?" · vs "+B.ticker:""}</span></div>${descripcion()}
-  <div class="price">$${p?p[1].toFixed(2):"—"} <span class="meta">${p?p[0]:""}</span></div>
-  <div class="cagr meta"><span>Ingresos 5a <b>${fmtP(cagr(A,"rev",5))}</b></span><span>Ingresos 10a <b>${fmtP(cagr(A,"rev",10))}</b></span>
-  <span>Beneficio 5a <b>${fmtP(cagr(A,"net",5))}</b></span><span>Beneficio 10a <b>${fmtP(cagr(A,"net",10))}</b></span></div>`;
+  $("company").innerHTML=`<span class="name">${esc(A.name)}</span> <span class="tick">${A.ticker}${B?" · vs "+B.ticker:""}</span><span class="price">$${p?p[1].toFixed(2):"—"}</span><span class="pdate">${p?p[0]:""}</span>`;
+  $("desc").innerHTML=descripcion();
   const dm=$("descmore");if(dm)dm.onclick=()=>{const f=$("descfull");f.hidden=!f.hidden;dm.textContent=f.hidden?"Ver más":"Ver menos"};
   const i=A.dates.length-1, s=A.series;
   const nd=s.ebitda[i]?((last(s.debt)||0)-(last(s.cashst)||0))/last(s.ebitda):null;
@@ -442,18 +441,20 @@ function header(){
   const mf=last(s.rev)?100*last(s.fcf)/last(s.rev):null;
   const roic=100*last(s.ebit)/(((last(s.debt)||0)+(last(s.equity)||0))||1);
   const sh=s.shares.filter(v=>v!=null), dil=sh.length>20?100*(sh[sh.length-1]/sh[sh.length-21]-1):null;
-  const chip=(n,v,f,cls)=>`<span class="chip"><span class="dot ${cls}"></span>${n}: <b>${f(v)}</b></span>`;
-  $("sema").innerHTML=
-    chip("Deuda neta/EBITDA",nd,fmtX,nd==null?"a":nd<1?"g":nd<3?"a":"r")+
-    chip("Cobertura intereses",cov,fmtX,cov==null?"a":cov>8?"g":cov>3?"a":"r")+
+  const chip=(n,v,f,cls)=>`<span class="chip"><span class="dot ${cls}"></span>${n} <b>${f(v)}</b></span>`;
+  $("metrics").innerHTML=
+    `<span>Ing. 5a <b>${fmtP(cagr(A,"rev",5))}</b></span><span>Ing. 10a <b>${fmtP(cagr(A,"rev",10))}</b></span>`+
+    `<span>Ben. 5a <b>${fmtP(cagr(A,"net",5))}</b></span><span>Ben. 10a <b>${fmtP(cagr(A,"net",10))}</b></span>`+
+    chip("Deuda/EBITDA",nd,fmtX,nd==null?"a":nd<1?"g":nd<3?"a":"r")+
+    chip("Cobertura",cov,fmtX,cov==null?"a":cov>8?"g":cov>3?"a":"r")+
     chip("Margen FCF",mf,fmtP,mf==null?"a":mf>15?"g":mf>5?"a":"r")+
     chip("ROIC",roic,fmtP,roic>15?"g":roic>8?"a":"r")+
     chip("Acciones 5a",dil,fmtP,dil==null?"a":dil<0?"g":dil<5?"a":"r");
   const isFav=favs().includes(A.ticker);
   $("fav").textContent=isFav?"★ Favorito":"☆ Favorito";$("fav").classList.toggle("on",isFav);
   const notes=LS.get("gv-notes",{});
-  $("notes").innerHTML=`<div class="notehead">Mi tesis sobre ${A.ticker} (guardada solo en este navegador)</div>
-    <textarea id="notetext" placeholder="Tesis corta: por qué la sigo, qué vigilar, precio/PER que me interesa…"></textarea>`;
+  $("notes").innerHTML=`<span class="notehead">Mi tesis ${A.ticker}</span>
+    <textarea id="notetext" rows="1" placeholder="Tesis corta: por qué la sigo, qué vigilar, precio/PER que me interesa… (solo en este navegador)"></textarea>`;
   const ta=$("notetext");ta.value=notes[A.ticker]||"";
   ta.addEventListener("input",()=>{const n=LS.get("gv-notes",{});n[A.ticker]=ta.value;LS.set("gv-notes",n)});
 }
@@ -505,12 +506,11 @@ function wireSearch(input,sug,slot){
 }
 function tabs(){
   const nav=$("tabs");nav.innerHTML="";
-  TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";
+  TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";b.title=t;
     b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw()};nav.appendChild(b)});
-  const r=document.createElement("span");r.className="ranges";
+  const r=$("ranges");r.innerHTML="";
   [["1M","1M"],["3M","3M"],["6M","6M"],["YTD","YTD"],["1A","1A"],["3A","3A"],["5A","5A"],["10A","10A"],["ALL","Histórico"]].forEach(([v,label])=>{const b=document.createElement("button");b.textContent=label;b.className=v===RANGE?"on":"";b.title=v==="ALL"?"Histórico completo":"Último "+label;
     b.onclick=()=>{RANGE=v;SEL=null;$("tip").style.display="none";tabs();draw()};r.appendChild(b)});
-  nav.appendChild(r);
 }
 function panelAt(my,rect){
   const pi=Math.min(PANELS.length-1,Math.max(0,Math.floor(my/(rect.height/Math.max(1,PANELS.length)))));
@@ -615,10 +615,11 @@ $("fav").onclick=()=>{if(!A)return;let f=favs();
 $("png").onclick=()=>{const a=document.createElement("a");a.download=`${A.ticker}-${TAB.replace(/[^A-Za-z]+/g,"")}.png`;
   a.href=$("cv").toDataURL("image/png");a.click()};
 $("fs").onclick=()=>{const w=$("chartwrap");document.fullscreenElement?document.exitFullscreen():w.requestFullscreen()};
+document.addEventListener("fullscreenchange",()=>setTimeout(()=>A&&draw(),60));
 addEventListener("resize",()=>A&&draw());
 (async()=>{
   const idx=await(await fetch("data/index.json")).json();INDEX=idx.companies;
-  $("coverage").textContent=`${INDEX.length} empresas (S&P 500) · datos actualizados el ${idx.updated} · se actualizan solos cada día`;
+  $("coverage").textContent=`${INDEX.length} empresas · ${idx.updated}`;$("coverage").title=`${INDEX.length} empresas (S&P 500), datos actualizados el ${idx.updated}, actualización diaria automática`;
   wireSearch($("q"),$("sug"),1);wireSearch($("q2"),$("sug2"),2);tabs();
   await load("ACN",1);
 })();
