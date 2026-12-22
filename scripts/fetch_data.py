@@ -36,6 +36,8 @@ def sp500_tickers():
         print("Wikipedia S&P500 falló:", e, file=sys.stderr)
     return FALLBACK
 
+EXTRA_US = ['ARM', 'GFS', 'MDB', 'PDD', 'RBLX', 'SPOT', 'SHOP', 'TEAM', 'TTD', 'ZS', 'SNOW', 'NET', 'HUBS', 'MELI']  # Nasdaq-100 y grandes fuera del S&P 500
+
 FALLBACK = """AAPL MSFT NVDA AMZN GOOGL META BRK-B AVGO TSLA JPM LLY V MA UNH XOM COST HD PG JNJ ABBV NFLX CRM ORCL WMT BAC KO PEP MRK CVX ACN CSCO MCD ABT AMD LIN TMUS IBM GE CAT TXN QCOM AMGN HON UNP LOW INTU AMAT BKNG ISRG GS MS BLK SCHW ADP MDT SYK GILD REGN LRCX PANW KLAC SNPS CDNS MAR CTAS ADSK PAYX ORLY ROST FAST EA DD NKE DIS BA MMM INTC F GM T VZ PFE C WFC AXP SBUX UBER ABNB PYPL SQ SHOP MELI FDS SPGI MCO ICE CME NDAQ TGT DG DLTR YUM CMG LULU MAR HLT DAL UAL LUV FDX UPS DE MMM EMR ETN ITW GD LMT RTX NOC BA HON MMM""".split()
 
 CONCEPTS = {  # clave: (tipo, [conceptos us-gaap en orden de preferencia])
@@ -138,7 +140,7 @@ def _yahoo_profile_locked(ticker):
                 _yahoo["crumb"] = r.read().decode("utf-8", "ignore").strip()
         sym = ticker
         url = (f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{sym}"
-               f"?modules=assetProfile,defaultKeyStatistics,summaryDetail&crumb={urllib.parse.quote(_yahoo['crumb'])}")
+               f"?modules=assetProfile,defaultKeyStatistics,summaryDetail,calendarEvents&crumb={urllib.parse.quote(_yahoo['crumb'])}")
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with _yahoo["opener"].open(req, timeout=30) as r:
             j = json.loads(r.read())
@@ -147,7 +149,12 @@ def _yahoo_profile_locked(ticker):
         def raw(mod, key):
             v = ((res.get(mod) or {}).get(key) or {}).get("raw")
             return v if isinstance(v, (int, float)) else None
-        out = {"sector": a.get("sector") or "", "industry": a.get("industry") or "",
+        cal = ((res.get("calendarEvents") or {}).get("earnings") or {})
+        edates = [d.get("fmt") for d in (cal.get("earningsDate") or []) if d.get("fmt")]
+        out = {"next_earnings": ({"date": min(edates),
+                                  "estimate": bool(cal.get("isEarningsDateEstimate"))}
+                                 if edates else None),
+               "sector": a.get("sector") or "", "industry": a.get("industry") or "",
                "employees": a.get("fullTimeEmployees"), "website": a.get("website") or "",
                "country": a.get("country") or "", "description_en": (a.get("longBusinessSummary") or "").strip(),
                "forward_eps": raw("defaultKeyStatistics", "forwardEps"),
@@ -312,6 +319,122 @@ EU_COMPANIES = [  # (ticker, nombre, mercado, bolsa StockAnalysis, símbolo Stoc
     ('SAMPO.HE', 'Sampo', 'Helsinki', 'hel', 'SAMPO'),
     ('EQNR.OL', 'Equinor', 'Oslo', 'osl', 'EQNR'),
     ('DNB.OL', 'DNB Bank', 'Oslo', 'osl', 'DNB'),
+    ('III.L', '3i', 'FTSE 100', 'lon', 'III'),
+    ('ABDN.L', 'Aberdeen Group', 'FTSE 100', 'lon', 'ABDN'),
+    ('ADM.L', 'Admiral Group', 'FTSE 100', 'lon', 'ADM'),
+    ('AAF.L', 'Airtel Africa', 'FTSE 100', 'lon', 'AAF'),
+    ('AAL.L', 'Anglo American plc', 'FTSE 100', 'lon', 'AAL'),
+    ('ANTO.L', 'Antofagasta plc', 'FTSE 100', 'lon', 'ANTO'),
+    ('ABF.L', 'Associated British Foods', 'FTSE 100', 'lon', 'ABF'),
+    ('AUTO.L', 'Autotrader Group', 'FTSE 100', 'lon', 'AUTO'),
+    ('AV.L', 'Aviva', 'FTSE 100', 'lon', 'AV'),
+    ('BAB.L', 'Babcock International', 'FTSE 100', 'lon', 'BAB'),
+    ('BA.L', 'BAE Systems', 'FTSE 100', 'lon', 'BA'),
+    ('BBY.L', 'Balfour Beatty', 'FTSE 100', 'lon', 'BBY'),
+    ('BTRW.L', 'Barratt Redrow', 'FTSE 100', 'lon', 'BTRW'),
+    ('BLND.L', 'British Land', 'FTSE 100', 'lon', 'BLND'),
+    ('BT-A.L', 'BT Group', 'FTSE 100', 'lon', 'BT.A'),
+    ('BNZL.L', 'Bunzl', 'FTSE 100', 'lon', 'BNZL'),
+    ('BRBY.L', 'Burberry Group', 'FTSE 100', 'lon', 'BRBY'),
+    ('CNA.L', 'Centrica', 'FTSE 100', 'lon', 'CNA'),
+    ('CCH.L', 'Coca-Cola HBC', 'FTSE 100', 'lon', 'CCH'),
+    ('CPG.L', 'Compass Group', 'FTSE 100', 'lon', 'CPG'),
+    ('CCC.L', 'Computacenter', 'FTSE 100', 'lon', 'CCC'),
+    ('CTEC.L', 'Convatec', 'FTSE 100', 'lon', 'CTEC'),
+    ('CRDA.L', 'Croda International', 'FTSE 100', 'lon', 'CRDA'),
+    ('DCC.L', 'DCC Energy', 'FTSE 100', 'lon', 'DCC'),
+    ('DPLM.L', 'Diploma', 'FTSE 100', 'lon', 'DPLM'),
+    ('EZJ.L', 'EasyJet', 'FTSE 100', 'lon', 'EZJ'),
+    ('EXPN.L', 'Experian', 'FTSE 100', 'lon', 'EXPN'),
+    ('FRES.L', 'Fresnillo plc', 'FTSE 100', 'lon', 'FRES'),
+    ('GAW.L', 'Games Workshop', 'FTSE 100', 'lon', 'GAW'),
+    ('GLEN.L', 'Glencore', 'FTSE 100', 'lon', 'GLEN'),
+    ('HLN.L', 'Haleon', 'FTSE 100', 'lon', 'HLN'),
+    ('HLMA.L', 'Halma plc', 'FTSE 100', 'lon', 'HLMA'),
+    ('HSX.L', 'Hiscox', 'FTSE 100', 'lon', 'HSX'),
+    ('HWDN.L', 'Howdens Joinery', 'FTSE 100', 'lon', 'HWDN'),
+    ('ICG.L', 'ICG', 'FTSE 100', 'lon', 'ICG'),
+    ('IHG.L', 'IHG Hotels & Resorts', 'FTSE 100', 'lon', 'IHG'),
+    ('IMI.L', 'IMI', 'FTSE 100', 'lon', 'IMI'),
+    ('IMB.L', 'Imperial Brands', 'FTSE 100', 'lon', 'IMB'),
+    ('INF.L', 'Informa', 'FTSE 100', 'lon', 'INF'),
+    ('ITRK.L', 'Intertek', 'FTSE 100', 'lon', 'ITRK'),
+    ('ITH.L', 'Ithaca Energy', 'FTSE 100', 'lon', 'ITH'),
+    ('JD.L', 'JD Sports', 'FTSE 100', 'lon', 'JD'),
+    ('BGEO.L', 'Lion Finance Group', 'FTSE 100', 'lon', 'BGEO'),
+    ('KGF.L', 'Kingfisher plc', 'FTSE 100', 'lon', 'KGF'),
+    ('LAND.L', 'Land Securities', 'FTSE 100', 'lon', 'LAND'),
+    ('LGEN.L', 'Legal & General', 'FTSE 100', 'lon', 'LGEN'),
+    ('LMP.L', 'LondonMetric Property', 'FTSE 100', 'lon', 'LMP'),
+    ('MNG.L', 'M&G', 'FTSE 100', 'lon', 'MNG'),
+    ('MKS.L', 'Marks & Spencer', 'FTSE 100', 'lon', 'MKS'),
+    ('MRO.L', 'Melrose Industries', 'FTSE 100', 'lon', 'MRO'),
+    ('NWG.L', 'NatWest Group', 'FTSE 100', 'lon', 'NWG'),
+    ('NXT.L', 'Next plc', 'FTSE 100', 'lon', 'NXT'),
+    ('PSON.L', 'Pearson plc', 'FTSE 100', 'lon', 'PSON'),
+    ('PSH.L', 'Pershing Square Holdings', 'FTSE 100', 'lon', 'PSH'),
+    ('PRU.L', 'Prudential plc', 'FTSE 100', 'lon', 'PRU'),
+    ('RKT.L', 'Reckitt', 'FTSE 100', 'lon', 'RKT'),
+    ('RTO.L', 'Rentokil Initial', 'FTSE 100', 'lon', 'RTO'),
+    ('SGE.L', 'Sage Group', 'FTSE 100', 'lon', 'SGE'),
+    ('SBRY.L', "Sainsbury's", 'FTSE 100', 'lon', 'SBRY'),
+    ('SGRO.L', 'Segro', 'FTSE 100', 'lon', 'SGRO'),
+    ('SVT.L', 'Severn Trent', 'FTSE 100', 'lon', 'SVT'),
+    ('SMIN.L', 'Smiths Group', 'FTSE 100', 'lon', 'SMIN'),
+    ('SN.L', 'Smith & Nephew', 'FTSE 100', 'lon', 'SN'),
+    ('SPX.L', 'Spirax Group', 'FTSE 100', 'lon', 'SPX'),
+    ('SSE.L', 'SSE plc', 'FTSE 100', 'lon', 'SSE'),
+    ('STAN.L', 'Standard Chartered', 'FTSE 100', 'lon', 'STAN'),
+    ('SDLF.L', 'Standard Life', 'FTSE 100', 'lon', 'SDLF'),
+    ('STJ.L', "St. James's Place", 'FTSE 100', 'lon', 'STJ'),
+    ('TSCO.L', 'Tesco', 'FTSE 100', 'lon', 'TSCO'),
+    ('BBOX.L', 'Tritax Big Box REIT', 'FTSE 100', 'lon', 'BBOX'),
+    ('UU.L', 'United Utilities', 'FTSE 100', 'lon', 'UU'),
+    ('VOD.L', 'Vodafone Group', 'FTSE 100', 'lon', 'VOD'),
+    ('WEIR.L', 'Weir', 'FTSE 100', 'lon', 'WEIR'),
+    ('WTB.L', 'Whitbread', 'FTSE 100', 'lon', 'WTB'),
+    ('WPP.L', 'WPP', 'FTSE 100', 'lon', 'WPP'),
+    ('AC.PA', 'Accor', 'CAC 40', 'epa', 'AC'),
+    ('CS.PA', 'Axa', 'CAC 40', 'epa', 'CS'),
+    ('EN.PA', 'Bouygues', 'CAC 40', 'epa', 'EN'),
+    ('BVI.PA', 'Bureau Veritas', 'CAC 40', 'epa', 'BVI'),
+    ('CA.PA', 'Carrefour', 'CAC 40', 'epa', 'CA'),
+    ('BN.PA', 'Danone', 'CAC 40', 'epa', 'BN'),
+    ('FGR.PA', 'Eiffage', 'CAC 40', 'epa', 'FGR'),
+    ('ERF.PA', 'Eurofins Scientific', 'CAC 40', 'epa', 'ERF'),
+    ('ENX.PA', 'Euronext', 'CAC 40', 'epa', 'ENX'),
+    ('ML.PA', 'Michelin', 'CAC 40', 'epa', 'ML'),
+    ('ORA.PA', 'Orange', 'CAC 40', 'epa', 'ORA'),
+    ('RI.PA', 'Pernod Ricard', 'CAC 40', 'epa', 'RI'),
+    ('PUB.PA', 'Publicis', 'CAC 40', 'epa', 'PUB'),
+    ('RNO.PA', 'Renault', 'CAC 40', 'epa', 'RNO'),
+    ('GLE.PA', 'Société Générale', 'CAC 40', 'epa', 'GLE'),
+    ('STMPA.PA', 'STMicroelectronics', 'CAC 40', 'epa', 'STMPA'),
+    ('URW.PA', 'Unibail-Rodamco-Westfield', 'CAC 40', 'epa', 'URW'),
+    ('VIE.PA', 'Veolia', 'CAC 40', 'epa', 'VIE'),
+    ('BEI.DE', 'Beiersdorf', 'DAX 40', 'etr', 'BEI'),
+    ('BNR.DE', 'Brenntag', 'DAX 40', 'etr', 'BNR'),
+    ('CBK.DE', 'Commerzbank', 'DAX 40', 'etr', 'CBK'),
+    ('CON.DE', 'Continental', 'DAX 40', 'etr', 'CON'),
+    ('DTG.DE', 'Daimler Truck', 'DAX 40', 'etr', 'DTG'),
+    ('EOAN.DE', 'E.ON', 'DAX 40', 'etr', 'EOAN'),
+    ('FRE.DE', 'Fresenius', 'DAX 40', 'etr', 'FRE'),
+    ('FME.DE', 'Fresenius Medical Care', 'DAX 40', 'etr', 'FME'),
+    ('G1A.DE', 'GEA Group', 'DAX 40', 'etr', 'G1A'),
+    ('HNR1.DE', 'Hannover Re', 'DAX 40', 'etr', 'HNR1'),
+    ('HEI.DE', 'Heidelberg Materials', 'DAX 40', 'etr', 'HEI'),
+    ('HEN3.DE', 'Henkel', 'DAX 40', 'etr', 'HEN3'),
+    ('MRK.DE', 'Merck', 'DAX 40', 'etr', 'MRK'),
+    ('MTX.DE', 'MTU Aero Engines', 'DAX 40', 'etr', 'MTX'),
+    ('PAH3.DE', 'Porsche SE', 'DAX 40', 'etr', 'PAH3'),
+    ('G24.DE', 'Scout24', 'DAX 40', 'etr', 'G24'),
+    ('SY1.DE', 'Symrise', 'DAX 40', 'etr', 'SY1'),
+    ('VNA.DE', 'Vonovia', 'DAX 40', 'etr', 'VNA'),
+    ('ZAL.DE', 'Zalando', 'DAX 40', 'etr', 'ZAL'),
+    ('KNEBV.HE', 'KONE', 'Helsinki', 'hel', 'KNEBV'),
+    ('FORTUM.HE', 'Fortum', 'Helsinki', 'hel', 'FORTUM'),
+    ('TEL.OL', 'Telenor', 'Oslo', 'osl', 'TEL'),
+    ('MOWI.OL', 'Mowi', 'Oslo', 'osl', 'MOWI'),
 ]
 
 
@@ -544,6 +667,7 @@ def build_european(eu):
         price_fin, fx_used = (converted, True) if converted else ([], False)
 
     profile = yahoo_profile(ticker)
+    next_earnings = profile.pop("next_earnings", None)
     forward_pe = None
     feps = profile.pop("forward_eps", None)
     if feps and feps > 0 and price_fin:
@@ -554,6 +678,12 @@ def build_european(eu):
             profile = json.loads((DATA / "companies" / f"{ticker}.json").read_text()).get("profile") or {}
         except Exception:
             profile = {}
+    if not next_earnings:
+        try:
+            next_earnings = json.loads(
+                (DATA / "companies" / f"{ticker}.json").read_text()).get("next_earnings")
+        except Exception:
+            next_earnings = None
 
     # Marcas de resultados en fin de periodo (sin fecha de presentación).
     rev_q = dict(sa_discrete(inc_q, ["Revenue", "Total Revenue", "Operating Revenue"],
@@ -615,7 +745,7 @@ def build_european(eu):
                "periods_per_year": ppy, "cf_annual_only": bool(cf_ppy == 1 and cfo),
                "profile": profile, "dates": dates, "series": cols,
                "earnings": earnings, "price": price, "price_fin": price_fin,
-               "forward_pe": forward_pe, "notes": notes,
+               "forward_pe": forward_pe, "next_earnings": next_earnings, "notes": notes,
                "updated": date.today().isoformat()}
     stats = {"ppy": ppy, "cf_annual": bool(cf_ppy == 1 and cfo), "ebit": bool(ebit),
              "sbc": bool(sbc), "periods": len(inc_q["periods"]) if inc_q else 0}
@@ -684,6 +814,8 @@ def main():
         print(f"Total índice: {len(companies)} empresas ({len(entries)} europeas generadas)")
         return
     tickers = [t for t in requested if t not in eu_tickers] or sp500_tickers()
+    for extra in EXTRA_US:
+        if extra not in tickers and not requested: tickers.append(extra)
     for extra in ("ACN", "FDS"):
         if extra not in tickers: tickers.append(extra)
     if a.limit: tickers = tickers[:a.limit]
@@ -734,10 +866,17 @@ def main():
             except Exception:
                 profile = {}
         profile.pop("forward_eps", None)
+        next_earnings = profile.pop("next_earnings", None)
+        if not next_earnings:
+            try:
+                next_earnings = json.loads(
+                    (DATA / "companies" / f"{t}.json").read_text()).get("next_earnings")
+            except Exception:
+                next_earnings = None
         payload = {"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",
                    "currency": "USD", "fin_currency": "USD", "periods_per_year": 4,
                    "profile": profile, "dates": dates, "series": cols,
-                   "earnings": earnings,
+                   "earnings": earnings, "next_earnings": next_earnings,
                    "price": price_series(t), "updated": date.today().isoformat()}
         (DATA / "companies" / f"{t}.json").write_text(json.dumps(payload, separators=(",", ":")))
         index.append({"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",

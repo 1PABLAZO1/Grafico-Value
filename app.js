@@ -5,7 +5,11 @@ let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=
 const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 let RANK_SORT="score";
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
-const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","Deuda","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Por acción","Tabla","Segmentos","Ranking calidad"];
+const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","Deuda","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Retorno al accionista","Por acción","Tabla","Calendario resultados","Segmentos","Ranking calidad"];
+const theme=()=>document.documentElement.dataset.theme==="light"?"light":"dark";
+const pal=()=>theme()==="light"?{bg:"#f4f6fa",grid:"#d3dbe8",axis:"#5b6b82",title:"#5b6b82",ink:"#14202f",selBg:"rgba(244,246,250,0.94)",selLine:"#b9c6da",selTxt:"#14202f"}
+:{bg:"#05070a",grid:"#1b222e",axis:"#77839a",title:"#8b96a8",ink:"#f2f5fa",selBg:"rgba(13,20,34,0.94)",selLine:"#2c3a57",selTxt:"#e8edf7"};
+const inkCol=()=>pal().ink;
 const SYM={USD:"$",EUR:"€",GBP:"£",CHF:"CHF ",NOK:"kr ",DKK:"kr ",SEK:"kr "};
 const symOf=cur=>SYM[cur]||(cur?cur+" ":"$");
 const fmtB=(v,sym="$")=>v==null?"—":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+" mil M"+sym:Math.abs(v)>=1e6?(v/1e6).toFixed(0)+" M"+sym:v.toFixed(0)+" "+sym);
@@ -18,7 +22,10 @@ function priceAt(comp,date){let best=null;for(const[d,p]of comp.price){if(d<=dat
 function zip(comp,key,fn){return comp.dates.map((d,i)=>{const v=fn?fn(comp,i):comp.series[key][i];return v==null?null:[d,v]}).filter(Boolean)}
 function ratio(comp,num,den,scale=1){return zip(comp,null,(c,i)=>{const n=typeof num==="function"?num(c,i):c.series[num][i],d=typeof den==="function"?den(c,i):c.series[den][i];return n!=null&&d?scale*n/d:null})}
 function priceFinAt(c,date){const arr=c.price_fin&&c.price_fin.length?c.price_fin:c.price;let best=null;for(const[d,p]of arr){if(d<=date)best=p;else break}return best}
-function mktcap(c,i){const p=priceFinAt(c,c.dates[i]),s=c.series.shares[i];return p&&s?p*s:null}
+function sharesAt(c,i){const sh=c.series.shares;
+  for(let j=i;j>=0;j--)if(sh[j]!=null)return sh[j];
+  for(let j=i+1;j<sh.length;j++)if(sh[j]!=null)return sh[j];return null}
+function mktcap(c,i){const p=priceFinAt(c,c.dates[i]),s=sharesAt(c,i);return p&&s?p*s:null}
 function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)-(c.series.cashst[i]||0)}
 function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0&&p/e<=150?p/e:null})}
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
@@ -65,7 +72,7 @@ function buildPanels(){
       let peak=0;add("Drawdown",[S("Drawdown %",inRange(A.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)]);}
   }else if(TAB==="- P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true)]));
   }else if(TAB==="- PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
-      series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
+      series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#7ea6d8":inkCol()));
       series.push(S("P/E trailing"+tag(c),pe,fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));
       if(!B&&st.med){series.push(
         S("High P/E",pe.map(p=>[p[0],st.max]),fmtX,false,false,true,"R","#e74c3c"),
@@ -74,7 +81,7 @@ function buildPanels(){
       });P.push({title:"PER (trailing, no NTM)",series,dual:true});
   }else if(TAB==="PER vs Chart"){
     const series=[];comps.forEach((c,ci)=>{
-      series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#9fb4d8":"#f2f5fa"));
+      series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#7ea6d8":inkCol()));
       series.push(S("P/E trailing"+tag(c),peSeries(c),fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));});
     P.push({title:"Precio + PER trailing actual superpuestos",series,dual:true});
     add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
@@ -105,13 +112,37 @@ function buildPanels(){
       S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP),S("ROA (LTM)"+tag(c),ratio(c,"net","assets",100),fmtP)]));
   }else if(TAB==="- Acciones en circulación"){add("Acciones",comps.map(c=>S("Acciones en circulación"+tag(c),zip(c,"shares"),v=>(v/1e6).toFixed(0)+" M")));
   }else if(TAB==="Margen EBIT"){add("Margen EBIT",comps.map(c=>S("Margen EBIT % (LTM)"+tag(c),ratio(c,"ebit","rev",100),fmtP,true)));
-  }else if(TAB==="Valoración"){const series=[];comps.forEach(c=>{
-      const evE=zip(c,null,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebitda[i]>0?e/cc.series.ebitda[i]:null});
-      series.push(S("EV/EBITDA"+tag(c),evE,fmtX));
-      if(!B){const st=stats(inRange(evE));if(st.med)series.push(S("Máx. EV/EBITDA",evE.map(p=>[p[0],st.max]),fmtX,false,false,true,"L","#e74c3c"),S("Mediana EV/EBITDA",evE.map(p=>[p[0],st.med]),fmtX,false,false,true,"L","#8a94a6"),S("Mín. EV/EBITDA",evE.map(p=>[p[0],st.min]),fmtX,false,false,true,"L","#2ecc71"));}
-      series.push(S("FCF yield %"+tag(c),zip(c,null,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.fcf[i]!=null?100*cc.series.fcf[i]/m:null}),fmtP));
-      series.push(S("Rentabilidad dividendo %"+tag(c),zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]);return p&&cc.series.dps[i]!=null?100*cc.series.dps[i]/p:null}),fmtP));});
-    add("Valoración",series);
+  }else if(TAB==="Valoración"){
+    const mult=(c,fn)=>zip(c,null,(cc,i)=>{const v=fn(cc,i);return v!=null&&v>0&&v<=120?v:null});
+    const defs=[["EV/EBITDA",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebitda[i]>0?e/cc.series.ebitda[i]:null})],
+      ["EV/EBIT",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebit[i]>0?e/cc.series.ebit[i]:null})],
+      ["EV/FCF",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.fcf[i]>0?e/cc.series.fcf[i]:null})],
+      ["P/FCF",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.fcf[i]>0?m/cc.series.fcf[i]:null})],
+      ["P/B (precio/valor en libros)",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.equity[i]>0?m/cc.series.equity[i]:null})]];
+    defs.forEach(([name,fn])=>{const series=[];
+      comps.forEach(c=>{const pts=fn(c);series.push(S(name+tag(c),pts,fmtX));
+        if(!B){const st=stats(inRange(pts));if(st.med)series.push(
+          S("Máx. "+name,pts.map(p=>[p[0],st.max]),fmtX,false,false,true,"L","#e74c3c"),
+          S("Mediana "+name,pts.map(p=>[p[0],st.med]),fmtX,false,false,true,"L","#8a94a6"),
+          S("Mín. "+name,pts.map(p=>[p[0],st.min]),fmtX,false,false,true,"L","#2ecc71"));}});
+      add(name,series);});
+    add("Rentabilidades %",comps.flatMap(c=>[
+      S("FCF yield %"+tag(c),zip(c,null,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.fcf[i]!=null?100*cc.series.fcf[i]/m:null}),fmtP),
+      S("Rentabilidad dividendo %"+tag(c),zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]);return p&&cc.series.dps[i]!=null?100*cc.series.dps[i]/p:null}),fmtP)]));
+  }else if(TAB==="Retorno al accionista"){
+    add("Rentabilidad por dividendo y recompras",comps.flatMap(c=>[
+      S("Rentabilidad dividendo % (LTM)"+tag(c),zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]);return p&&cc.series.dps[i]!=null?100*cc.series.dps[i]/p:null}),fmtP,true,false,false,"L","#bb8fce"),
+      S("Recompras netas % cap. (LTM)"+tag(c),zip(c,null,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.repurchase[i]!=null?100*cc.series.repurchase[i]/m:null}),fmtP,true,false,false,"L","#f7dc6f"),
+      S("Retorno total % (LTM)"+tag(c),zip(c,null,(cc,i)=>{const m=mktcap(cc,i),p=priceFinAt(cc,cc.dates[i]);
+        if(!m||!p)return null;const d=cc.series.dps[i]!=null?100*cc.series.dps[i]/p:0;
+        const r=cc.series.repurchase[i]!=null?100*cc.series.repurchase[i]/m:0;return d+r}),fmtP,false,false,false,"L","#2ecc71")]));
+    add("Payout y dividendo por acción",comps.flatMap(c=>[
+      S("Payout % (dividendos/beneficio LTM)"+tag(c),zip(c,null,(cc,i)=>cc.series.divs[i]!=null&&cc.series.net[i]>0?100*cc.series.divs[i]/cc.series.net[i]:null),fmtP,false,false,false,"R","#e74c3c"),
+      S("Dividendo por acción (LTM)"+tag(c),zip(c,"dps"),finFmt(c),false,false,false,"L","#bb8fce")]));
+    P[P.length-1].dual=true;
+    add("Importes devueltos (LTM)",comps.flatMap(c=>[
+      S("Dividendos pagados (LTM)"+tag(c),zip(c,"divs"),fmtCur(c),true,false,false,"L","#bb8fce"),
+      S("Recompras (LTM)"+tag(c),zip(c,"repurchase"),fmtCur(c),true,false,false,"L","#f7dc6f")]));
   }else if(TAB==="Por acción"){add("Por acción",comps.flatMap(c=>[
       S("EPS (LTM)"+tag(c),zip(c,"eps"),finFmt(c)),
       S("FCF por acción"+tag(c),ratio(c,"fcf","shares"),finFmt(c)),
@@ -163,6 +194,19 @@ function deudaInfo(el){
 }
 function perInfo(){
   const el=$("perinfo");if(TAB==="Deuda"){deudaInfo(el);return}
+  if(TAB==="Retorno al accionista"){
+    const chips=compsInfo().map(c=>{const s=c.series,tag=B?" "+c.ticker:"";
+      const chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`;
+      const p=priceFinAt(c,c.dates[c.dates.length-1]);
+      const dy=p&&last(s.dps)!=null?100*last(s.dps)/p:null;
+      const payout=last(s.divs)!=null&&last(s.net)>0?100*last(s.divs)/last(s.net):null;
+      const m=mktcap(c,c.dates.length-1);
+      const by=m&&last(s.repurchase)!=null?100*last(s.repurchase)/m:null;
+      return chip("Rent. dividendo"+tag,fmtP(dy))+chip("Payout"+tag,fmtP(payout))+
+        chip("Recompras % cap."+tag,fmtP(by))+chip("Retorno total"+tag,fmtP(dy!=null||by!=null?(dy||0)+(by||0):null));
+    }).join("");
+    el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Retorno total = rentabilidad por dividendo + recompras netas sobre capitalización (LTM). Payout = dividendos pagados / beneficio neto; por encima del 100% la empresa devuelve más de lo que gana. Si una serie no consta en la fuente, va vacía, sin estimar.</p>`;
+    return}
   if(TAB!=="PER vs Chart"&&TAB!=="- PER"){el.innerHTML="";return}
   const chips=compsInfo().map(c=>{
     const pe=inRange(peSeries(c)),pr=inRange(c.price);
@@ -226,23 +270,23 @@ function drawSelection(x,panel,pi){
   if(x2-x1<2)return;
   const col=info.diff<0?"231,76,60":"46,204,113";
   x.fillStyle=`rgba(${col},0.20)`;x.fillRect(x1,top,x2-x1,bot-top);
-  x.strokeStyle="rgba(232,237,247,0.75)";x.lineWidth=1;x.setLineDash([4,4]);
+  x.strokeStyle=pal().ink;x.globalAlpha=.75;x.lineWidth=1;x.setLineDash([4,4]);
   [x1,x2].forEach(xx=>{x.beginPath();x.moveTo(xx,top);x.lineTo(xx,bot);x.stroke()});
-  x.setLineDash([]);
+  x.setLineDash([]);x.globalAlpha=1;
   if(pi!==SEL.panel)return;
   const sc=panel._geom.scOf?panel._geom.scOf(info.series):null;
   if(sc){x.fillStyle=info.series._col||"#fff";
     [info.a,info.b].forEach(p=>{x.beginPath();x.arc(X(p[0]),sc.Y(p[1]),4,0,7);x.fill();
-      x.strokeStyle="#0b0f17";x.lineWidth=1.5;x.stroke()});}
+      x.strokeStyle=pal().bg;x.lineWidth=1.5;x.stroke()});}
   x.font="600 12.5px system-ui";
   const tw=x.measureText(info.label).width,pad=10,lw=tw+pad*2,lh=26;
   let lx=Math.min(Math.max(left,(x1+x2)/2-lw/2),Math.max(left,right-lw));
   const ly=top+8;
-  x.fillStyle="rgba(13,20,34,0.94)";
+  x.fillStyle=pal().selBg;
   x.beginPath();
   if(x.roundRect)x.roundRect(lx,ly,lw,lh,7);else x.rect(lx,ly,lw,lh);
-  x.fill();x.strokeStyle="#2c3a57";x.lineWidth=1;x.stroke();
-  x.fillStyle=info.diff<0?"#ff8a7a":info.diff>0?"#7ee2a8":"#e8edf7";
+  x.fill();x.strokeStyle=pal().selLine;x.lineWidth=1;x.stroke();
+  x.fillStyle=info.diff<0?"#e74c3c":info.diff>0?"#1e9e57":pal().selTxt;
   x.fillText(info.label,lx+pad,ly+17);
 }
 function compsInfo(){return B?[A,B]:[A]}
@@ -315,15 +359,15 @@ function drawValueBoxes(x,panel,top,bot,right){
 
 function drawEarnings(x,panel,pi){
   panel._earnings=[];
-  if(pi!==0||TAB==="Tabla"||TAB==="Segmentos"||TAB==="Ranking calidad"||!panel._geom)return;
+  if(pi!==0||TAB==="Tabla"||TAB==="Segmentos"||TAB==="Ranking calidad"||TAB==="Calendario resultados"||!panel._geom)return;
   const{left,right,bot,X,d0,d1}=panel._geom;
   compsInfo().forEach((c,ci)=>{
-    const col=ci?"#f7c948":"#e8edf7";
+    const col=ci?"#f7c948":pal().ink;
     earningsOf(c).forEach(e=>{
       const d=new Date(e.date+"T00:00:00");if(d<d0||d>d1)return;
       const px=X(e.date);if(px<left||px>right)return;
       panel._earnings.push({x:px,...e,ticker:c.ticker});
-      x.save();x.fillStyle=col;x.strokeStyle="#0b0f17";x.lineWidth=1;
+      x.save();x.fillStyle=col;x.strokeStyle=pal().bg;x.lineWidth=1;
       x.beginPath();x.moveTo(px,bot-7);x.lineTo(px+4,bot-2);x.lineTo(px,bot+3);x.lineTo(px-4,bot-2);x.closePath();x.fill();x.stroke();x.restore();
     });
   });
@@ -339,14 +383,16 @@ async function renderRanking(){
   }
   const key={score:"score",roic:"roic",mf:"mf",nd:"nd",growth:"growth"}[RANK_SORT];
   rows.sort((a,b)=>RANK_SORT==="nd"?(a.nd??1e9)-(b.nd??1e9):(b[key]??-1e9)-(a[key]??-1e9));
+  window._rankRows=rows;
   const btn=(k,n)=>`<button data-rank="${k}" class="${RANK_SORT===k?"on":""}">${n}</button>`;
   let h=`<p class="note" style="padding:4px 2px">${fav.length?"Ranking de tus favoritos (guardados en este navegador).":"Aún no hay favoritos: ranking de empresas abiertas en esta sesión. Marca ☆ Favorito para fijar las tuyas."} Puntuación 0-100 con ROIC, margen FCF, deuda neta/EBITDA y crecimiento de ingresos 5a; pulsa una columna para ordenar.</p>
-  <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC")}${btn("mf","Margen FCF")}${btn("nd","Deuda neta/EBITDA")}${btn("growth","Crecimiento 5a")}</div>`;
+  <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC")}${btn("mf","Margen FCF")}${btn("nd","Deuda neta/EBITDA")}${btn("growth","Crecimiento 5a")}<button id="csvrank">Descargar CSV</button></div>`;
   if(!rows.length)h+="<p class='note'>Sin empresas para clasificar todavía.</p>";
   else h+=`<div class="tblwrap"><table><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC</th><th>Margen FCF</th><th>Deuda neta/EBITDA</th><th>Ingresos CAGR 5a</th></tr>`+
     rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${esc(r.name)}${r.market?` <span class="badge">${esc(r.market)}</span>`:""}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</table></div>";
   $("extra").innerHTML=h;$("legend").innerHTML="";
   $("extra").querySelectorAll("[data-rank]").forEach(b=>b.onclick=()=>{RANK_SORT=b.dataset.rank;renderRanking()});
+  const cb=$("csvrank");if(cb)cb.onclick=exportCSV;
 }
 function draw(){
   buildPanels();renderLegend();
@@ -354,12 +400,13 @@ function draw(){
   const W=Math.max(280,wrap.clientWidth-12);
   const vh=document.fullscreenElement?innerHeight-70:innerHeight-238;
   let H=Math.max(innerWidth<=820?380:440,Math.min(820,vh));
-  if(TAB==="Balance"||TAB==="PER vs Chart")H=Math.round(H*1.12);
+  if(PANELS.length>2)H=Math.min(1400,Math.round(H*(0.6+0.32*PANELS.length)));
   cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+"px";
-  const x=cv.getContext("2d");x.scale(dpr,dpr);x.fillStyle="#05070a";x.fillRect(0,0,W,H);
+  const x=cv.getContext("2d");x.scale(dpr,dpr);x.fillStyle=pal().bg;x.fillRect(0,0,W,H);
   $("extra").innerHTML="";perInfo();
   if(TAB==="Tabla"){cv.style.display="none";renderTable();return}
   if(TAB==="Ranking calidad"){cv.style.display="none";renderRanking();return}
+  if(TAB==="Calendario resultados"){cv.style.display="none";renderCalendar();return}
   if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML=`<p class='note'>Segmentos: sin datos en esta versión pública${A.region==="eu"?" para Europa (la fuente europea no trae el desglose por segmento/geografía; consta en el informe anual de la empresa)":"; la empresa lo presenta en su informe anual en la SEC"}. El resto de plantillas funciona con lo que consta.</p>`;return}
   cv.style.display="block";
   const ph=H/PANELS.length;
@@ -367,7 +414,7 @@ function draw(){
   if(TAB==="PER vs Chart"){const pr=inRange(A.price);if(pr.length)common=[new Date(pr[0][0]),new Date(pr[pr.length-1][0])]}
   PANELS.forEach((panel,pi)=>{
     const top=pi*ph+20,bot=(pi+1)*ph-22,left=6,right=panel.dual?W-142:(panel.series.some(s=>s.area)?W-86:W-76);
-    x.fillStyle="#8b96a8";x.font="600 11px system-ui";x.fillText(panel.title.toUpperCase(),left,pi*ph+13);
+    x.fillStyle=pal().title;x.font="600 11px system-ui";x.fillText(panel.title.toUpperCase(),left,pi*ph+13);
     let all=[];panel.series.forEach(s=>{s._pts=inRange(s.pts);all=all.concat(s._pts)});
     if(!all.length){x.fillText("Sin datos",left,top+20);return}
     // Sin zoom al enfocar: la escala siempre se calcula con todas las
@@ -389,14 +436,14 @@ function draw(){
     const dates=all.map(p=>p[0]).sort(),rc=rangeCut();
     const d0=common?common[0]:(rc?new Date(Math.min(rc,new Date(dates[0]))):new Date(dates[0])),d1=common?common[1]:(rc?new Date(REF_DATE):new Date(dates[dates.length-1]));
     const X=d=>left+(right-left)*(new Date(d)-d0)/Math.max(1,(d1-d0));
-    x.strokeStyle="#1b222e";x.fillStyle="#77839a";x.font="10.5px system-ui";
+    x.strokeStyle=pal().grid;x.fillStyle=pal().axis;x.font="10.5px system-ui";
     for(let g=0;g<=4;g++){const y=bot-(bot-top)*g/4;x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.55;x.stroke();x.globalAlpha=1;
       if(panel.dual){
         const vl=log?Math.exp(Math.log(mn)+(Math.log(mx)-Math.log(mn))*g/4):mn+(mx-mn)*g/4;
         const vr=scales.R.mn+(scales.R.mx-scales.R.mn)*g/4;
         x.fillStyle="#f59e0b";x.fillText(scales.R.fmt(vr),right+6,y+4);
-        x.fillStyle="#c9d4e8";x.fillText(scales.L.fmt(vl),right+82,y+4);
-        x.fillStyle="#93a1b8";
+        x.fillStyle=pal().ink;x.fillText(scales.L.fmt(vl),right+82,y+4);
+        x.fillStyle=pal().axis;
       }else if(!panel.series.some(s=>s.area))x.fillText(panel.series[0].fmt(mn+(mx-mn)*g/4),right+6,y+4)}
     // Eje X adaptativo: meses en rangos cortos y años sin repetir en rangos largos.
     const spanDays=(d1-d0)/864e5,mon=["ene","feb","mar","abr","may","jun","jul","ago","sept","oct","nov","dic"];
@@ -420,14 +467,14 @@ function draw(){
     x.restore();
     drawEarnings(x,panel,pi);drawSelection(x,panel,pi);drawValueBoxes(x,panel,top,bot,right);
     if(HOVER&&TAB==="PER vs Chart"){const hx=panel._geom.X(HOVER);
-      x.strokeStyle="#e8edf7";x.globalAlpha=.45;x.setLineDash([4,4]);
+      x.strokeStyle=pal().ink;x.globalAlpha=.45;x.setLineDash([4,4]);
       x.beginPath();x.moveTo(hx,top);x.lineTo(hx,bot);x.stroke();x.setLineDash([]);x.globalAlpha=1}
   });
 }
 function renderLegend(){
   const el=$("legend");el.innerHTML="";
   if(FOCUS){const b=document.createElement("button");b.textContent="Ver todo";b.className="tbtn";b.onclick=()=>{FOCUS=null;draw()};el.appendChild(b)}
-  PANELS.forEach(p=>p.series.forEach((s,si)=>{
+  PANELS.forEach(p=>p.series.filter(s=>!REF.test(s.name)).forEach((s,si)=>{
     const pts=inRange(s.pts),v=pts.length?pts[pts.length-1][1]:null;
     const d=document.createElement("div");d.className="leg"+(FOCUS===s.name?" focus":FOCUS?" dim":"");
     d.style.borderLeftColor=s._col||COLORS[si%COLORS.length];
@@ -436,17 +483,69 @@ function renderLegend(){
     el.appendChild(d);
   }));
 }
-function renderTable(){
+function tableRows(){
   const years={};A.dates.forEach((d,i)=>{const y=d.slice(0,4);if(!years[y]||A.series.rev[i]!=null)years[y]=i});
   const ys=Object.keys(years).sort().slice(-10);
-  const fb=fmtCur(A);
-  const rows=[["Ingresos","rev",fb],["EBIT","ebit",fb],["Beneficio neto","net",fb],["CFO","cfo",fb],["FCF","fcf",fb],
-    ["CAPEX","capex",fb],["Margen EBIT",null,null],["EPS","eps",finFmt(A)],["Dividendo/acción","dps",finFmt(A)],["Acciones","shares",v=>(v/1e6).toFixed(0)+" M"]];
-  let h="<div class='tblwrap'><table><tr><th></th>"+ys.map(y=>`<th>${y}</th>`).join("")+"</tr>";
-  rows.forEach(([n,k,f])=>{h+=`<tr><td>${n}</td>`+ys.map(y=>{const i=years[y];
-    const v=k?A.series[k][i]:(A.series.rev[i]?100*A.series.ebit[i]/A.series.rev[i]:null);
-    return `<td>${(f||fmtP)(v)}</td>`}).join("")+"</tr>"});
-  $("extra").innerHTML=h+"</table></div>";$("legend").innerHTML="";
+  const defs=[["Ingresos","rev"],["EBIT","ebit"],["Beneficio neto","net"],["CFO","cfo"],["FCF","fcf"],
+    ["CAPEX","capex"],["Margen EBIT %",null],["EPS","eps"],["Dividendo/acción","dps"],["Acciones","shares"]];
+  const rows=defs.map(([n,k])=>[n,...ys.map(y=>{const i=years[y];
+    return k?A.series[k][i]:(A.series.rev[i]&&A.series.ebit[i]!=null?100*A.series.ebit[i]/A.series.rev[i]:null)})]);
+  return{ys,rows};
+}
+function growthRows(){
+  return [["Ingresos","rev"],["EPS","eps"],["FCF","fcf"]].map(([n,k])=>
+    [n,...[1,3,5,10].map(y=>cagr(A,k,y))]);
+}
+function downloadCSV(name,rows){
+  const esc=v=>v==null?"":typeof v==="number"?String(Math.round(v*100)/100):`"${String(v).replace(/"/g,'""')}"`;
+  const csv="\ufeff"+rows.map(r=>r.map(esc).join(",")).join("\n");
+  const a=document.createElement("a");a.download=name;
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+function exportCSV(){
+  if(TAB==="Ranking calidad"&&window._rankRows){
+    downloadCSV("ranking-calidad.csv",[["#","Ticker","Empresa","Mercado","Puntuación","ROIC %","Margen FCF %","Deuda neta/EBITDA","Ingresos CAGR 5a %"],
+      ...window._rankRows.map((r,i)=>[i+1,r.ticker,r.name,r.market,r.score,r.roic,r.mf,r.nd,r.growth])]);return}
+  const{ys,rows}=tableRows();
+  downloadCSV(`${A.ticker}-tabla.csv`,[[`${A.ticker} ${A.name}`,...ys],...rows,[],
+    ["Crecimiento CAGR %","1 año","3 años","5 años","10 años"],...growthRows()]);
+}
+function renderTable(){
+  const{ys,rows}=tableRows();const fb=fmtCur(A);
+  const fmtFor=n=>n.startsWith("Margen")?fmtP:n==="EPS"||n.startsWith("Dividendo")?finFmt(A):
+    n==="Acciones"?v=>v==null?"—":(v/1e6).toFixed(0)+" M":fb;
+  let h=`<div class="rankctl"><button id="csvtable">Descargar CSV</button></div>`+
+    "<div class='tblwrap'><table><tr><th></th>"+ys.map(y=>`<th>${y}</th>`).join("")+"</tr>";
+  rows.forEach(r=>{const f=fmtFor(r[0]);
+    h+=`<tr><td>${r[0]}</td>`+r.slice(1).map(v=>`<td>${f(v)}</td>`).join("")+"</tr>"});
+  h+="</table></div><h3 style='margin:14px 2px 4px;font-size:12px'>Crecimiento (CAGR)</h3>"+
+    "<div class='tblwrap'><table><tr><th></th><th>1 año</th><th>3 años</th><th>5 años</th><th>10 años</th></tr>"+
+    growthRows().map(r=>`<tr><td>${r[0]}</td>`+r.slice(1).map(v=>`<td>${fmtP(v)}</td>`).join("")+"</tr>").join("")+
+    "</table></div><p class='note' style='padding:4px 2px'>CAGR sobre valores LTM; «—» si no hay histórico suficiente o el valor inicial no es positivo. En Europa el histórico fundamental es más corto, así que 10 años puede no constar.</p>";
+  $("extra").innerHTML=h;$("legend").innerHTML="";
+  const b=$("csvtable");if(b)b.onclick=exportCSV;
+}
+async function renderCalendar(){
+  const fav=favs(),tickers=fav.length?fav:recents();
+  const rows=[];
+  for(const t of tickers){
+    let c=CACHE[t];
+    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=await r.json();CACHE[t]=c}}catch(_){}}
+    if(c)rows.push(c);
+  }
+  const today=new Date().toISOString().slice(0,10);
+  rows.sort((a,b)=>((a.next_earnings||{}).date||"9999").localeCompare((b.next_earnings||{}).date||"9999"));
+  let h=`<p class="note" style="padding:4px 2px">${fav.length?"Próxima presentación de resultados de tus favoritos":"Aún no hay favoritos: calendario de empresas abiertas recientemente. Marca ☆ Favorito para fijar las tuyas."} Fuente: Yahoo Finance; «estimada» cuando la empresa aún no la ha confirmado. Si una empresa no trae fecha en los datos, se rellenará en la próxima actualización diaria; no se inventa.</p>`;
+  if(!rows.length)h+="<p class='note'>Sin empresas todavía.</p>";
+  else h+=`<div class="tblwrap"><table><tr><th>Empresa</th><th>Próximos resultados</th><th>En</th><th>Tipo</th></tr>`+
+    rows.map(c=>{const ne=c.next_earnings;
+      const days=ne&&ne.date?Math.round((new Date(ne.date)-new Date(today))/864e5):null;
+      return `<tr><td><b>${c.ticker}</b> ${esc(c.name)}${c.market?` <span class="badge">${esc(c.market)}</span>`:""}</td>`+
+      `<td>${ne&&ne.date?fmtDate(ne.date):"sin fecha en los datos"}</td>`+
+      `<td>${days==null?"—":days<0?"ya pasada":days===0?"hoy":days+" días"}</td>`+
+      `<td>${ne?(ne.estimate?"estimada":"confirmada"):"—"}</td></tr>`}).join("")+"</table></div>";
+  $("extra").innerHTML=h;$("legend").innerHTML="";
 }
 function cagr(comp,key,years){const s=comp.series[key],dates=comp.dates;let li=-1;
   for(let i=s.length-1;i>=0;i--)if(s[i]!=null){li=i;break}if(li<0)return null;
@@ -511,7 +610,13 @@ async function load(ticker,slot){
   if(!c){const r=await fetch(`data/companies/${ticker}.json`);if(!r.ok)return;c=await r.json();CACHE[ticker]=c}
   if(slot===2)B=c;else{A=c;if(!B||B.ticker===c.ticker)B=null}
   const rec=[ticker,...recents().filter(t=>t!==ticker)].slice(0,8);LS.set("gv-recents",rec);
-  FOCUS=null;SEL=null;header();draw();
+  FOCUS=null;SEL=null;header();draw();syncURL();
+}
+function syncURL(){
+  if(!A)return;
+  const q=new URLSearchParams({t:A.ticker,tab:TAB,rango:RANGE});
+  if(B)q.set("vs",B.ticker);
+  history.replaceState(null,"","#"+q.toString());
 }
 const normQ=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’`]/g,"").toLowerCase();
 function wireSearch(input,sug,slot){
@@ -556,10 +661,10 @@ function wireSearch(input,sug,slot){
 function tabs(){
   const nav=$("tabs");nav.innerHTML="";
   TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";b.title=t;
-    b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw()};nav.appendChild(b)});
+    b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw();syncURL()};nav.appendChild(b)});
   const r=$("ranges");r.innerHTML="";
   [["1M","1M"],["3M","3M"],["6M","6M"],["YTD","YTD"],["1A","1A"],["3A","3A"],["5A","5A"],["10A","10A"],["ALL","Histórico"]].forEach(([v,label])=>{const b=document.createElement("button");b.textContent=label;b.className=v===RANGE?"on":"";b.title=v==="ALL"?"Histórico completo":"Último "+label;
-    b.onclick=()=>{RANGE=v;SEL=null;$("tip").style.display="none";tabs();draw()};r.appendChild(b)});
+    b.onclick=()=>{RANGE=v;SEL=null;$("tip").style.display="none";tabs();draw();syncURL()};r.appendChild(b)});
 }
 function panelAt(my,rect){
   const pi=Math.min(PANELS.length-1,Math.max(0,Math.floor(my/(rect.height/Math.max(1,PANELS.length)))));
@@ -571,7 +676,7 @@ function dateAtX(panel,mx){
   return new Date(t).toISOString().slice(0,10);
 }
 $("cv").addEventListener("pointerdown",e=>{
-  if(TAB==="Tabla"||TAB==="Segmentos")return;
+  if(TAB==="Tabla"||TAB==="Segmentos"||TAB==="Ranking calidad"||TAB==="Calendario resultados")return;
   const rect=e.target.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
   const{pi,panel}=panelAt(my,rect);if(!panel||!panel._geom)return;
   DRAG={id:e.pointerId,pi,x0:mx,y0:my,moved:false,date0:dateAtX(panel,mx)};
@@ -677,6 +782,17 @@ $("fav").onclick=()=>{if(!A)return;let f=favs();
   if(TAB==="Ranking calidad")draw()};
 $("png").onclick=()=>{const a=document.createElement("a");a.download=`${A.ticker}-${TAB.replace(/[^A-Za-z]+/g,"")}.png`;
   a.href=$("cv").toDataURL("image/png");a.click()};
+$("linkbtn").onclick=async()=>{syncURL();
+  try{await navigator.clipboard.writeText(location.href);$("linkbtn").textContent="Enlace copiado"}
+  catch(_){$("linkbtn").textContent="Copia la URL"}
+  setTimeout(()=>$("linkbtn").textContent="Enlace",1800)};
+$("csvbtn").onclick=()=>A&&exportCSV();
+function themeBtn(){$("theme").textContent=theme()==="light"?"☾ Oscuro":"☀ Claro"}
+$("theme").onclick=()=>{const t=theme()==="light"?"dark":"light";
+  document.documentElement.dataset.theme=t;
+  try{localStorage.setItem("gv-theme",t)}catch(_){}
+  themeBtn();if(A)draw()};
+themeBtn();
 $("fs").onclick=()=>{const w=$("chartwrap");document.fullscreenElement?document.exitFullscreen():w.requestFullscreen()};
 document.addEventListener("fullscreenchange",()=>setTimeout(()=>A&&draw(),60));
 addEventListener("resize",()=>A&&draw());
@@ -684,7 +800,16 @@ addEventListener("resize",()=>A&&draw());
   const idx=await(await fetch("data/index.json")).json();INDEX=idx.companies;
   const nEu=INDEX.filter(c=>c.region==="eu").length;
   $("coverage").textContent=`${INDEX.length} empresas · ${idx.updated}`;
-  $("coverage").title=`${INDEX.length} empresas: ${INDEX.length-nEu} de EE. UU. (S&P 500, SEC EDGAR) y ${nEu} europeas (IBEX 35 y grandes europeas, StockAnalysis), datos actualizados el ${idx.updated}, actualización diaria automática`;
-  wireSearch($("q"),$("sug"),1);wireSearch($("q2"),$("sug2"),2);tabs();
-  await load("ACN",1);
+  $("coverage").title=`${INDEX.length} empresas: ${INDEX.length-nEu} de EE. UU. (S&P 500 y grandes del Nasdaq, SEC EDGAR) y ${nEu} europeas (IBEX 35, FTSE 100, CAC 40, DAX 40 y grandes europeas, StockAnalysis), datos actualizados el ${idx.updated}, actualización diaria automática`;
+  wireSearch($("q"),$("sug"),1);wireSearch($("q2"),$("sug2"),2);
+  const q=new URLSearchParams(location.hash.slice(1));
+  if(q.get("tema")==="claro"||q.get("tema")==="oscuro"){
+    document.documentElement.dataset.theme=q.get("tema")==="claro"?"light":"dark";themeBtn()}
+  if(TABS.includes(q.get("tab")))TAB=q.get("tab");
+  if(["1M","3M","6M","YTD","1A","3A","5A","10A","ALL"].includes(q.get("rango")))RANGE=q.get("rango");
+  tabs();
+  const t0=INDEX.some(c=>c.ticker===q.get("t"))?q.get("t"):"ACN";
+  $("q").value=t0;await load(t0,1);
+  if(q.get("vs")&&INDEX.some(c=>c.ticker===q.get("vs"))&&q.get("vs")!==t0){
+    $("q2").value=q.get("vs");await load(q.get("vs"),2)}
 })();
