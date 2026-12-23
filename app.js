@@ -8,7 +8,8 @@ const BAR_TABS=["- P&L","- Cash Flow","Balance","Deuda","Retorno al accionista",
 const chartType=()=>LS.get("gv-charttype","bar")==="line"?"line":"bar";
 const showDD=()=>LS.get("gv-dd",true)!==false;
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
-const TABS=["- Chart","- P&L","- PER","PER vs Chart","- Cash Flow","Balance","Deuda","- Retornos","- Acciones en circulación","Margen EBIT","Valoración","Retorno al accionista","Por acción","Tabla","Calendario resultados","Segmentos","Ranking calidad"];
+const TAB_GROUPS=[["Precio",["- Chart","PER vs Chart"]],["Resultados",["- P&L","- Cash Flow","Margen EBIT","Segmentos"]],["Valoración",["- PER","Valoración"]],["Balance y deuda",["Balance","Deuda","- Retornos","- Acciones en circulación"]],["Retorno",["Retorno al accionista","Por acción"]],["Herramientas",["Tabla","Calendario resultados","Ranking calidad"]]];
+const TABS=TAB_GROUPS.flatMap(g=>g[1]);
 const theme=()=>document.documentElement.dataset.theme==="light"?"light":"dark";
 const pal=()=>theme()==="light"?{bg:"#f4f6fa",grid:"#d3dbe8",axis:"#5b6b82",title:"#5b6b82",ink:"#14202f",selBg:"rgba(244,246,250,0.94)",selLine:"#b9c6da",selTxt:"#14202f"}
 :{bg:"#05070a",grid:"#1b222e",axis:"#77839a",title:"#8b96a8",ink:"#f2f5fa",selBg:"rgba(13,20,34,0.94)",selLine:"#2c3a57",selTxt:"#e8edf7"};
@@ -397,9 +398,9 @@ async function renderRanking(){
   const btn=(k,n)=>`<button data-rank="${k}" class="${RANK_SORT===k?"on":""}">${n}</button>`;
   let h=`<p class="note" style="padding:4px 2px">${fav.length?"Ranking de tus favoritos (guardados en este navegador).":"Aún no hay favoritos: ranking de empresas abiertas en esta sesión. Marca ☆ Favorito para fijar las tuyas."} Puntuación 0-100 con ROIC, margen FCF, deuda neta/EBITDA y crecimiento de ingresos 5a; pulsa una columna para ordenar.</p>
   <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC")}${btn("mf","Margen FCF")}${btn("nd","Deuda neta/EBITDA")}${btn("growth","Crecimiento 5a")}<button id="csvrank">Descargar CSV</button></div>`;
-  if(!rows.length)h+="<p class='note'>Sin empresas para clasificar todavía.</p>";
-  else h+=`<div class="tblwrap"><table><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC</th><th>Margen FCF</th><th>Deuda neta/EBITDA</th><th>Ingresos CAGR 5a</th></tr>`+
-    rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${esc(r.name)}${r.market?` <span class="badge">${esc(r.market)}</span>`:""}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</table></div>";
+  if(!rows.length)h+='<div class="empty"><b>Sin empresas para clasificar</b>Abre alguna empresa o marca favoritos con ☆ y el ranking se construye solo.</div>';
+  else h+=`<div class="tblwrap"><table><thead><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC</th><th>Margen FCF</th><th>Deuda neta/EBITDA</th><th>Ingresos CAGR 5a</th></tr></thead><tbody>`+
+    rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${esc(r.name)}${r.market?` <span class="badge">${esc(r.market)}</span>`:""}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</tbody></table></div>";
   $("extra").innerHTML=h;$("legend").innerHTML="";
   $("extra").querySelectorAll("[data-rank]").forEach(b=>b.onclick=()=>{RANK_SORT=b.dataset.rank;renderRanking()});
   const cb=$("csvrank");if(cb)cb.onclick=exportCSV;
@@ -417,7 +418,7 @@ function draw(){
   if(TAB==="Tabla"){cv.style.display="none";renderTable();return}
   if(TAB==="Ranking calidad"){cv.style.display="none";renderRanking();return}
   if(TAB==="Calendario resultados"){cv.style.display="none";renderCalendar();return}
-  if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML=`<p class='note'>Segmentos: sin datos en esta versión pública${A.region==="eu"?" para Europa (la fuente europea no trae el desglose por segmento/geografía; consta en el informe anual de la empresa)":"; la empresa lo presenta en su informe anual en la SEC"}. El resto de plantillas funciona con lo que consta.</p>`;return}
+  if(TAB==="Segmentos"){cv.style.display="none";$("extra").innerHTML=`<div class="empty"><b>Segmentos sin datos en la fuente</b>${A.region==="eu"?"La fuente europea no trae el desglose por segmento o geografía; consta en el informe anual de la empresa.":"La empresa presenta el desglose por segmento en su informe anual ante la SEC; no consta en los datos gratuitos."}<br>El resto de plantillas funciona con lo que consta, sin estimar lo que falta.</div>`;return}
   cv.style.display="block";
   const ph=H/PANELS.length;
   let common=null;
@@ -426,7 +427,9 @@ function draw(){
     const top=pi*ph+20,bot=(pi+1)*ph-22,left=6,right=panel.dual&&panel.series.some(s=>!s.hidden&&s.axis==="R")?W-142:(panel.series.some(s=>s.area)?W-86:W-76);
     x.fillStyle=pal().title;x.font="600 11px system-ui";x.fillText(panel.title.toUpperCase(),left,pi*ph+13);
     let all=[];panel.series.forEach(s=>{s._pts=inRange(s.pts);if(!s.hidden)all=all.concat(s._pts)});
-    if(!all.length){x.fillText("Sin datos",left,top+20);return}
+    if(!all.length){x.save();x.textAlign="center";x.font="600 12px system-ui";x.fillStyle=pal().axis;
+      x.fillText("Sin datos en la fuente para esta plantilla",left+(right-left)/2,top+(bot-top)/2);
+      x.font="11px system-ui";x.fillText("No se estima lo que no consta",left+(right-left)/2,top+(bot-top)/2+18);x.restore();return}
     // Sin zoom al enfocar: la escala siempre se calcula con todas las
     // series del panel, igual que en «Ver todo».
     const vis=panel.series.filter(s=>!s.hidden);
@@ -572,11 +575,11 @@ function renderTable(){
   const fmtFor=n=>n.startsWith("Margen")?fmtP:n==="EPS"||n.startsWith("Dividendo")?finFmt(A):
     n==="Acciones"?v=>v==null?"—":(v/1e6).toFixed(0)+" M":fb;
   let h=`<div class="rankctl"><button id="csvtable">Descargar CSV</button></div>`+
-    "<div class='tblwrap'><table><tr><th></th>"+ys.map(y=>`<th>${y}</th>`).join("")+"</tr>";
+    "<div class='tblwrap'><table><thead><tr><th>Concepto (LTM)</th>"+ys.map(y=>`<th>${y}</th>`).join("")+"</tr></thead><tbody>";
   rows.forEach(r=>{const f=fmtFor(r[0]);
     h+=`<tr><td>${r[0]}</td>`+r.slice(1).map(v=>`<td>${f(v)}</td>`).join("")+"</tr>"});
-  h+="</table></div><h3 style='margin:14px 2px 4px;font-size:12px'>Crecimiento (CAGR)</h3>"+
-    "<div class='tblwrap'><table><tr><th></th><th>1 año</th><th>3 años</th><th>5 años</th><th>10 años</th></tr>"+
+  h+="</tbody></table></div><div class='tbltitle'>Crecimiento (CAGR)</div>"+
+    "<div class='tblwrap'><table><thead><tr><th>Concepto</th><th>1 año</th><th>3 años</th><th>5 años</th><th>10 años</th></tr></thead><tbody>"+
     growthRows().map(r=>`<tr><td>${r[0]}</td>`+r.slice(1).map(v=>`<td>${fmtP(v)}</td>`).join("")+"</tr>").join("")+
     "</table></div><p class='note' style='padding:4px 2px'>CAGR sobre valores LTM; «—» si no hay histórico suficiente o el valor inicial no es positivo. En Europa el histórico fundamental es más corto, así que 10 años puede no constar.</p>";
   $("extra").innerHTML=h;$("legend").innerHTML="";
@@ -593,14 +596,14 @@ async function renderCalendar(){
   const today=new Date().toISOString().slice(0,10);
   rows.sort((a,b)=>((a.next_earnings||{}).date||"9999").localeCompare((b.next_earnings||{}).date||"9999"));
   let h=`<p class="note" style="padding:4px 2px">${fav.length?"Próxima presentación de resultados de tus favoritos":"Aún no hay favoritos: calendario de empresas abiertas recientemente. Marca ☆ Favorito para fijar las tuyas."} Fuente: Yahoo Finance; «estimada» cuando la empresa aún no la ha confirmado. Si una empresa no trae fecha en los datos, se rellenará en la próxima actualización diaria; no se inventa.</p>`;
-  if(!rows.length)h+="<p class='note'>Sin empresas todavía.</p>";
-  else h+=`<div class="tblwrap"><table><tr><th>Empresa</th><th>Próximos resultados</th><th>En</th><th>Tipo</th></tr>`+
+  if(!rows.length)h+='<div class="empty"><b>Calendario vacío</b>Abre alguna empresa o marca favoritos con ☆ y aquí verás sus próximos resultados.</div>';
+  else h+=`<div class="tblwrap"><table><thead><tr><th>Empresa</th><th>Próximos resultados</th><th>En</th><th>Tipo</th></tr></thead><tbody>`+
     rows.map(c=>{const ne=c.next_earnings;
       const days=ne&&ne.date?Math.round((new Date(ne.date)-new Date(today))/864e5):null;
       return `<tr><td><b>${c.ticker}</b> ${esc(c.name)}${c.market?` <span class="badge">${esc(c.market)}</span>`:""}</td>`+
       `<td>${ne&&ne.date?fmtDate(ne.date):"sin fecha en los datos"}</td>`+
       `<td>${days==null?"—":days<0?"ya pasada":days===0?"hoy":days+" días"}</td>`+
-      `<td>${ne?(ne.estimate?"estimada":"confirmada"):"—"}</td></tr>`}).join("")+"</table></div>";
+      `<td>${ne?(ne.estimate?"estimada":"confirmada"):"—"}</td></tr>`}).join("")+"</tbody></table></div>";
   $("extra").innerHTML=h;$("legend").innerHTML="";
 }
 function cagr(comp,key,years){const s=comp.series[key],dates=comp.dates;let li=-1;
@@ -651,14 +654,17 @@ function infoPanel(){
   const roic=last(s.ebit)!=null&&((last(s.debt)||0)+(last(s.equity)||0))?100*last(s.ebit)/((last(s.debt)||0)+(last(s.equity)||0)):null;
   const mf=last(s.rev)&&last(s.fcf)!=null?100*last(s.fcf)/last(s.rev):null;
   const ne=c.next_earnings;
-  const row=(n,v)=>`<div class="irow"><span>${n}</span><b>${v==null||v===""?"sin datos":v}</b></div>`;
+  const row=(n,v)=>`<div class="irow"><span>${n}</span>${v==null||v===""?'<b class="nodata">sin datos</b>':`<b>${v}</b>`}</div>`;
+  const sec=n=>`<div class="isec">${n}</div>`;
   const pf=priceFmt(c),fb=fmtCur(c);
   $("inforows").innerHTML=
+    sec("Perfil")+
     row("Mercado",esc(c.market||"")+(c.currency?" · "+esc(c.currency):""))+
     row("Sector",sector?esc(sector):null)+
     row("Industria",industria?esc(industria):null)+
     row("País",pr.country?esc(PAISES[pr.country]||pr.country):null)+
     row("Empleados",pr.employees?Number(pr.employees).toLocaleString("es-ES"):null)+
+    sec("Valoración")+
     row("Capitalización",mc?fb(mc):null)+
     row("PER trailing",per?fmtX(per):null)+
     row(fwd&&fwd.consensus?"PER forward (consenso)":"PER forward aprox.",fwd?fmtX(fwd.pe):null)+
@@ -667,17 +673,21 @@ function infoPanel(){
     row("Dividendo/acción",last(s.dps)!=null?finFmt(c)(last(s.dps)):null)+
     row("Rango 52 sem.",lo52!=null?pf(lo52)+" – "+pf(hi52):null)+
     row("Posición en rango",pos52!=null?pos52.toFixed(0)+"%":null)+
+    sec("Calidad y crecimiento")+
     row("Ingresos CAGR 5a",fmtP(cagr(c,"rev",5))==="—"?null:fmtP(cagr(c,"rev",5)))+
     row("Ingresos CAGR 10a",fmtP(cagr(c,"rev",10))==="—"?null:fmtP(cagr(c,"rev",10)))+
     row("Deuda neta/EBITDA",nd!=null?fmtX(nd):null)+
     row("ROIC",roic!=null?fmtP(roic):null)+
     row("Margen FCF",mf!=null?fmtP(mf):null)+
+    sec("Eventos")+
     row("Próximos resultados",ne&&ne.date?fmtDate(ne.date)+(ne.estimate?" (estimada)":" (confirmada)"):null)+
-    (pr.website?row("Web",`<a href="${esc(pr.website)}" target="_blank" rel="noopener">${esc(pr.website.replace(/^https?:\/\//,""))}</a>`):"");
+    (pr.website?row("Web oficial",`<a href="${esc(pr.website)}" target="_blank" rel="noopener">${esc(pr.website.replace(/^https?:\/\//,""))}</a>`):"");
 }
 function header(){
-  const p=A.price[A.price.length-1];
-  $("company").innerHTML=`<span class="name">${esc(A.name)}</span> <span class="tick">${A.ticker}${A.market?" · "+esc(A.market):""}${B?" · vs "+B.ticker:""}</span><span class="price">${symOf(A.currency)}${p?p[1].toFixed(2):"—"}</span><span class="pdate">${p?p[0]:""}</span>`;
+  const p=A.price[A.price.length-1],p0=A.price.length>1?A.price[A.price.length-2]:null;
+  const chg=p&&p0&&p0[1]?100*(p[1]/p0[1]-1):null;
+  const chgHtml=chg==null?"":`<span class="chg ${chg>=0?"up":"down"}" title="Variación frente al cierre anterior (${p0[0]})">${chg>=0?"▲":"▼"} ${Math.abs(chg).toFixed(2).replace(".",",")}%</span>`;
+  $("company").innerHTML=`<span class="name">${esc(A.name)}</span> <span class="tick">${A.ticker}${A.market?" · "+esc(A.market):""}${B?" · vs "+B.ticker:""}</span><span class="price">${symOf(A.currency)}${p?p[1].toFixed(2):"—"}</span>${chgHtml}<span class="pdate">${p?fmtDate(p[0]):""}</span>`;
   $("desc").innerHTML=descripcion();infoPanel();
   const dm=$("descmore");if(dm)dm.onclick=()=>{const f=$("descfull");f.hidden=!f.hidden;dm.textContent=f.hidden?"Ver más":"Ver menos"};
   const i=A.dates.length-1, s=A.series;
@@ -699,7 +709,7 @@ function header(){
   $("fav").textContent=isFav?"★ Favorito":"☆ Favorito";$("fav").classList.toggle("on",isFav);
   const notes=LS.get("gv-notes",{});
   $("notes").innerHTML=`<span class="notehead">Mi tesis ${A.ticker}</span>
-    <textarea id="notetext" rows="1" placeholder="Tesis corta: por qué la sigo, qué vigilar, precio/PER que me interesa… (solo en este navegador)"></textarea>`;
+    <textarea id="notetext" rows="1" placeholder="Tesis corta: por qué la sigo, qué vigilar, precio o PER que me interesa… Se guarda solo en este navegador."></textarea>`;
   const ta=$("notetext");ta.value=notes[A.ticker]||"";
   ta.addEventListener("input",()=>{const n=LS.get("gv-notes",{});n[A.ticker]=ta.value;LS.set("gv-notes",n)});
 }
@@ -758,8 +768,9 @@ function wireSearch(input,sug,slot){
 }
 function tabs(){
   const nav=$("tabs");nav.innerHTML="";
-  TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";b.title=t;
-    b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw();syncURL()};nav.appendChild(b)});
+  TAB_GROUPS.forEach(([g,ts])=>{const h=document.createElement("div");h.className="tabgroup";h.textContent=g;nav.appendChild(h);
+    ts.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=t===TAB?"on":"";b.title=t;
+      b.onclick=()=>{TAB=t;FOCUS=null;SEL=null;tabs();draw();syncURL()};nav.appendChild(b)})});
   const r=$("ranges");r.innerHTML="";
   [["1M","1M"],["3M","3M"],["6M","6M"],["YTD","YTD"],["1A","1A"],["3A","3A"],["5A","5A"],["10A","10A"],["ALL","Histórico"]].forEach(([v,label])=>{const b=document.createElement("button");b.textContent=label;b.className=v===RANGE?"on":"";b.title=v==="ALL"?"Histórico completo":"Último "+label;
     b.onclick=()=>{RANGE=v;SEL=null;$("tip").style.display="none";tabs();draw();syncURL()};r.appendChild(b)});
@@ -904,7 +915,7 @@ addEventListener("resize",()=>A&&draw());
 (async()=>{
   const idx=await(await fetch("data/index.json")).json();INDEX=idx.companies;
   const nEu=INDEX.filter(c=>c.region==="eu").length;
-  $("coverage").textContent=`${INDEX.length} empresas · ${idx.updated}`;
+  $("coverage").innerHTML=`<b>${INDEX.length} empresas</b> · EE. UU. + Europa<br>Datos ${fmtDate(idx.updated)} · actualización diaria`;
   $("coverage").title=`${INDEX.length} empresas: ${INDEX.length-nEu} de EE. UU. (S&P 500 y grandes del Nasdaq, SEC EDGAR) y ${nEu} europeas (IBEX 35, FTSE 100, CAC 40, DAX 40 y grandes europeas, StockAnalysis), datos actualizados el ${idx.updated}, actualización diaria automática`;
   wireSearch($("q"),$("sug"),1);wireSearch($("q2"),$("sug2"),2);
   const q=new URLSearchParams(location.hash.slice(1));
