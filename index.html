@@ -45,7 +45,16 @@ input:focus{border-color:var(--acc)}
 #tabs button:hover{background:var(--panel2)}
 #tabs button.on{background:var(--acc);color:#fff;font-weight:650}
 #sources{margin-top:auto;padding:10px 12px 4px;color:var(--mut);font-size:10.5px;line-height:1.45;border-top:1px solid var(--line)}
-main{flex:1;min-width:0;padding:6px 10px 10px;display:flex;flex-direction:column}
+main{flex:1;min-width:0;padding:6px 10px 10px;display:flex;flex-direction:row;gap:10px;align-items:stretch}
+#chartcol{flex:1;min-width:0;display:flex;flex-direction:column}
+#info{width:252px;flex:0 0 252px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:8px 10px;overflow-y:auto;max-height:calc(100vh - 92px);position:sticky;top:82px}
+#info h2{font-size:10px;letter-spacing:.12em;color:var(--mut);margin:0 0 6px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+#info h2 button{background:transparent;border:1px solid var(--line);color:var(--mut);border-radius:4px;cursor:pointer;padding:1px 7px;font-size:11px}
+#info .desc{font-size:11.5px}
+.irow{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--line);font-size:11.5px}
+.irow span{color:var(--mut)}.irow b{text-align:right;font-variant-numeric:tabular-nums;font-weight:650}
+#info.closed{width:auto;flex:none;padding:8px 6px}#info.closed #infobody{display:none}
+#info a{color:var(--acc);text-decoration:none;word-break:break-all}
 .desc{color:var(--mut);font-size:12px;line-height:1.4;margin:1px 0 4px;max-width:1100px}
 .desc .src{color:var(--mut);font-size:11px}
 .desc button{background:transparent;border:1px solid var(--line);color:var(--mut);padding:0 7px;font-size:11px;border-radius:999px;margin-left:6px;cursor:pointer}
@@ -97,7 +106,9 @@ td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
  #tabs::-webkit-scrollbar{display:none}
  #tabs button{flex:none;padding:5px 9px}
  #sources{display:none}
- main{padding:5px 6px 8px}
+ main{padding:5px 6px 8px;flex-direction:column}
+ #info{width:100%;flex:none;max-height:none;position:static;order:-1}
+ #info.closed{width:100%}
  #notes .notehead{display:none}
  .tip-value{font-size:13px}.tip-rows.wide{grid-template-columns:1fr}
 }
@@ -119,9 +130,11 @@ td:first-child,th:first-child{text-align:left}.tblwrap{overflow-x:auto}
 <aside id="sidebar"><h2>MIS PLANTILLAS</h2><nav id="tabs"></nav>
 <p id="sources">EE. UU.: SEC EDGAR. Europa (IBEX 35, FTSE 100, CAC 40, DAX 40 y grandes europeas): StockAnalysis. Precio: Yahoo Finance. LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso salvo donde se indica consenso. Rombos = resultados (en Europa, fin de periodo). Favoritos, recientes y notas solo en este navegador. Arrastra para medir un tramo; Esc quita la selección.</p></aside>
 <main>
-<div id="desc"></div>
+<div id="chartcol">
 <div id="notes"></div>
 <div id="chartwrap"><div id="legend"></div><div id="perinfo"></div><canvas id="cv" height="520"></canvas><div id="tip"></div><div id="extra"></div></div>
+</div>
+<aside id="info"><h2>COMPAÑÍA <button id="infotoggle" type="button">Ocultar</button></h2><div id="infobody"><div id="desc"></div><div id="inforows"></div></div></aside>
 </main>
 </div>
-<script src="app.js?v=20261222-mejoras2"></script></body></html>
+<script src="app.js?v=20261223-experto"></script></body></html>
