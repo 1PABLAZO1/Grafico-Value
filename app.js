@@ -1,14 +1,14 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const COLORS=["#4da3ff","#2ecc71","#f5b041","#e74c3c","#bb8fce","#48c9b0","#f1948a","#f7dc6f","#85c1e9","#82e0aa","#f0b27a","#d7bde2"];
-let INDEX=[],A=null,B=null,TAB="- Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null,SEL=null,DRAG=null,REF_DATE=null;
+let INDEX=[],A=null,B=null,TAB="Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=null,SEL=null,DRAG=null,REF_DATE=null;
 const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 let RANK_SORT="score";
-const BAR_TABS=["- P&L","- Cash Flow","Balance","Deuda","Retorno al accionista","Por acción"];
+const BAR_TABS=["P&L","Cash Flow","Balance","Deuda","Retorno al accionista","Por acción"];
 const chartType=()=>LS.get("gv-charttype","bar")==="line"?"line":"bar";
 const showDD=()=>LS.get("gv-dd",true)!==false;
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
-const TAB_GROUPS=[["Precio",["- Chart","PER vs Chart"]],["Resultados",["- P&L","- Cash Flow","Margen EBIT","Segmentos"]],["Valoración",["- PER","Valoración"]],["Balance y deuda",["Balance","Deuda","- Retornos","- Acciones en circulación"]],["Retorno",["Retorno al accionista","Por acción"]],["Herramientas",["Tabla","Calendario resultados","Ranking calidad"]]];
+const TAB_GROUPS=[["Precio",["Chart","PER vs Chart"]],["Resultados",["P&L","Cash Flow","Margen EBIT","Segmentos"]],["Valoración",["PER","Valoración"]],["Balance y deuda",["Balance","Deuda","Retornos","Acciones en circulación"]],["Retorno",["Retorno al accionista","Por acción"]],["Herramientas",["Tabla","Calendario resultados","Ranking calidad"]]];
 const TABS=TAB_GROUPS.flatMap(g=>g[1]);
 const theme=()=>document.documentElement.dataset.theme==="light"?"light":"dark";
 const pal=()=>theme()==="light"?{bg:"#f4f6fa",grid:"#d3dbe8",axis:"#5b6b82",title:"#5b6b82",ink:"#14202f",selBg:"rgba(244,246,250,0.94)",selLine:"#b9c6da",selTxt:"#14202f"}
@@ -71,7 +71,7 @@ function buildPanels(){
   REF_DATE=comps.map(c=>c.price[c.price.length-1][0]).sort().pop();
   const P=[];
   const add=(title,series)=>P.push({title,series});
-  if(TAB==="- Chart"){
+  if(TAB==="Chart"){
     // Un solo gráfico protagonista: precio logarítmico con el drawdown
     // integrado como banda en la parte baja del mismo panel.
     if(B){const start=comps.map(c=>c.price[0][0]).sort().pop();
@@ -81,8 +81,8 @@ function buildPanels(){
     }else{const series=[S("Precio",A.price,priceFmt(A),false,true,false,"L",inkCol())];
       if(showDD())series.push(ddSeries(A,""));
       add("Precio (log) + drawdown integrado",series);}
-  }else if(TAB==="- P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true,false,false,"L",null,true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true,false,false,"L",null,true)]));
-  }else if(TAB==="- PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
+  }else if(TAB==="P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true,false,false,"L",null,true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true,false,false,"L",null,true)]));
+  }else if(TAB==="PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
       series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#7ea6d8":inkCol()));
       series.push(S("P/E trailing"+tag(c),pe,fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));
       if(!B&&st.med){series.push(
@@ -96,7 +96,7 @@ function buildPanels(){
       series.push(S("P/E trailing"+tag(c),peSeries(c),fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));});
     P.push({title:"Precio + PER trailing actual superpuestos",series,dual:true});
     add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
-  }else if(TAB==="- Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
+  }else if(TAB==="Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
     const cfCol={cfo:"#3b82f6",fcf:"#22c55e",acq:"#f2f5fa",net:"#f59e0b",repurchase:"#f7dc6f",divs:"#bb8fce",sbc:"#e74c3c",capex:"#8a94a6"};
     add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtCur(c),true,false,false,"L",cfCol[k],true))));
   }else if(TAB==="Balance"){const c=A;
@@ -118,10 +118,10 @@ function buildPanels(){
     add("Deuda neta / EBITDA",comps.map(c=>S("Deuda neta/EBITDA (LTM)"+tag(c),
       zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null&&cc.series.ebitda[i]>0?(cc.series.debt[i]-cc.series.cashst[i])/cc.series.ebitda[i]:null),fmtX,false,false,false,"L","#f7c948")));
     add("Cobertura de intereses",comps.map(c=>S("EBIT / intereses (LTM)"+tag(c),ratio(c,"ebit","interest"),fmtX,false,false,false,"L","#48c9b0")));
-  }else if(TAB==="- Retornos"){add("Retornos",comps.flatMap(c=>[
+  }else if(TAB==="Retornos"){add("Retornos",comps.flatMap(c=>[
       S("ROIC (LTM)"+tag(c),ratio(c,"ebit",(cc,i)=>(cc.series.debt[i]||0)+(cc.series.equity[i]||0),100),fmtP),
       S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP),S("ROA (LTM)"+tag(c),ratio(c,"net","assets",100),fmtP)]));
-  }else if(TAB==="- Acciones en circulación"){add("Acciones",comps.map(c=>S("Acciones en circulación"+tag(c),zip(c,"shares"),v=>(v/1e6).toFixed(0)+" M")));
+  }else if(TAB==="Acciones en circulación"){add("Acciones",comps.map(c=>S("Acciones en circulación"+tag(c),zip(c,"shares"),v=>(v/1e6).toFixed(0)+" M")));
   }else if(TAB==="Margen EBIT"){add("Margen EBIT",comps.map(c=>S("Margen EBIT % (LTM)"+tag(c),ratio(c,"ebit","rev",100),fmtP,true)));
   }else if(TAB==="Valoración"){
     const mult=(c,fn)=>zip(c,null,(cc,i)=>{const v=fn(cc,i);return v!=null&&v>0&&v<=120?v:null});
@@ -218,7 +218,7 @@ function perInfo(){
     }).join("");
     el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Retorno total = rentabilidad por dividendo + recompras netas sobre capitalización (LTM). Payout = dividendos pagados / beneficio neto; por encima del 100% la empresa devuelve más de lo que gana. Si una serie no consta en la fuente, va vacía, sin estimar.</p>`;
     return}
-  if(TAB!=="PER vs Chart"&&TAB!=="- PER"){el.innerHTML="";return}
+  if(TAB!=="PER vs Chart"&&TAB!=="PER"){el.innerHTML="";return}
   const chips=compsInfo().map(c=>{
     const pe=inRange(peSeries(c)),pr=inRange(c.price);
     const cur=pe.length?pe[pe.length-1][1]:null,price=pr.length?pr[pr.length-1][1]:null;
@@ -236,7 +236,7 @@ function perInfo(){
   const apTxt=apA&&apA.consensus?`PER forward de consenso de analistas (Yahoo Finance, hoy): ${fmtX(apA.pe)}. Es una estimación, no el PER trailing del gráfico.`:
     apA?`PER forward aproximado ${fmtX(apA.pe)}: precio / (EPS del último periodo ${fmtDate(apA.period)} × ${apA.ppy||4}). No es consenso de analistas.`:
     "Sin consenso de analistas en la fuente gratuita: no se inventa un PER forward. Cuando los datos incluyan el EPS del periodo, se mostrará una aproximación anualizándolo.";
-  el.innerHTML=`<div class="perchips">${chips}</div><p class="note">${apTxt}${TAB==="- PER"?"":" Precio blanco (log) y PER naranja superpuestos; drawdown debajo. "+frase}</p>`;
+  el.innerHTML=`<div class="perchips">${chips}</div><p class="note">${apTxt}${TAB==="PER"?"":" Precio blanco (log) y PER naranja superpuestos; drawdown debajo. "+frase}</p>`;
 }
 
 const REF=/^(High|Low|Mediana|Máx\.|Mín\.)/;
@@ -526,7 +526,7 @@ function renderLegend(){
     b.onclick=()=>{LS.set("gv-charttype",chartType()==="bar"?"line":"bar");draw()};
     el.appendChild(b);
   }
-  if(TAB==="- Chart"){
+  if(TAB==="Chart"){
     const b=document.createElement("button");b.className="tbtn";
     b.textContent=showDD()?"Drawdown: sí":"Solo precio";
     b.title="Mostrar u ocultar la banda de drawdown integrada";
@@ -921,7 +921,7 @@ addEventListener("resize",()=>A&&draw());
   const q=new URLSearchParams(location.hash.slice(1));
   if(q.get("tema")==="claro"||q.get("tema")==="oscuro"){
     document.documentElement.dataset.theme=q.get("tema")==="claro"?"light":"dark";themeBtn()}
-  if(TABS.includes(q.get("tab")))TAB=q.get("tab");
+  const _tab=(q.get("tab")||"").replace(/^-\s*/,"");if(TABS.includes(_tab))TAB=_tab;
   if(["1M","3M","6M","YTD","1A","3A","5A","10A","ALL"].includes(q.get("rango")))RANGE=q.get("rango");
   tabs();
   const t0=INDEX.some(c=>c.ticker===q.get("t"))?q.get("t"):"ACN";
