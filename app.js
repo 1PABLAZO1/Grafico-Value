@@ -25,9 +25,14 @@ function last(arr){for(let i=arr.length-1;i>=0;i--)if(arr[i]!=null)return arr[i]
 function priceAt(comp,date){let best=null;for(const[d,p]of comp.price){if(d<=date)best=p;else break}return best}
 function zip(comp,key,fn){return comp.dates.map((d,i)=>{const v=fn?fn(comp,i):comp.series[key][i];return v==null?null:[d,v]}).filter(Boolean)}
 function ratio(comp,num,den,scale=1){return zip(comp,null,(c,i)=>{const n=typeof num==="function"?num(c,i):c.series[num][i],d=typeof den==="function"?den(c,i):c.series[den][i];return n!=null&&d?scale*n/d:null})}
+const ratioShares=(comp,num)=>zip(comp,null,(c,i)=>{const n=c.series[num]?c.series[num][i]:null,sh=sharesAt(c,i);
+  return n!=null&&sh>10000?n/sh:null});
 function priceFinAt(c,date){const arr=c.price_fin&&c.price_fin.length?c.price_fin:c.price;let best=null;for(const[d,p]of arr){if(d<=date)best=p;else break}return best}
-function sharesAt(c,i){const sh=c.series.shares;
-  for(let j=i;j>=0;j--)if(sh[j]!=null)return sh[j];
+function sharesAt(c,i){const sh=c.series.shares||[];
+  for(let j=i;j>=0;j--)if(sh[j]!=null){
+    // Acciones obsoletas o absurdas no dan una capitalización fiable.
+    if(j===i&&sh[j]<100000)return null;
+    return sh[j]}
   for(let j=i+1;j<sh.length;j++)if(sh[j]!=null)return sh[j];return null}
 function mktcap(c,i){const p=priceFinAt(c,c.dates[i]),s=sharesAt(c,i);return p&&s?p*s:null}
 function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)-(c.series.cashst[i]||0)}
@@ -35,9 +40,67 @@ function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
 function S(name,pts,fmt,area,log,dash,axis,col,bar){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash,axis:axis||"L",col:col||null,bar:!!bar}}
 const hasSeries=(c,k)=>(c.series[k]||[]).some(v=>v!=null);
+// Última fecha con dato de una serie y si está vigente frente al último
+// balance/resultados: una serie obsoleta (concepto que la empresa dejó de
+// usar) no debe presentarse como cifra actual.
+function lastDate(c,k){const a=c.series[k]||[];for(let i=a.length-1;i>=0;i--)if(a[i]!=null)return c.dates[i];return null}
+function refDate(c){return ["assets","equity","net","rev"].map(k=>lastDate(c,k)).filter(Boolean).sort().pop()||c.dates[c.dates.length-1]}
+function fresh(c,k,days=550){const d=lastDate(c,k),r=refDate(c);
+  return !!d&&!!r&&(new Date(r)-new Date(d))<=days*864e5}
+function lastR(c,k){return fresh(c,k)?last(c.series[k]||[]):null}
+const isFin=c=>{const pr=c.profile||{};return pr.sector==="Financial Services"||/^(Banks|Insurance|Asset Management|Capital Markets|Credit Services|Mortgage Finance|Financial)/.test(pr.industry||"")};
+const isREIT=c=>{const pr=c.profile||{};return pr.sector==="Real Estate"||/^REIT/.test(pr.industry||"")};
 // Aseguradoras y bancos no reportan EBIT comparable: su margen es el neto.
-const marginKey=c=>hasSeries(c,"ebit")?"ebit":"net";
+// Igual si el EBIT consta solo obsoleto (concepto abandonado).
+const marginKey=c=>fresh(c,"ebit")?"ebit":"net";
 const marginLabel=c=>marginKey(c)==="ebit"?"Margen EBIT":"Margen neto";
+// Equivalentes reales derivados de series que sí constan, para todas las
+// empresas: pasivos por identidad contable, EBITDA=EBIT+D&A, FCF=CFO-CAPEX,
+// EPS=beneficio/acciones, acciones=beneficio/EPS, dividendos=DPS×acciones,
+// FFO aprox. en REIT (beneficio neto + D&A). Nada estimado sin base.
+function derive(c){
+  if(!c||c._derived)return c;c._derived=true;
+  const s=c.series,n=c.dates.length;
+  const fill=(k,fn)=>{if(!s[k])s[k]=Array(n).fill(null);
+    for(let i=0;i<n;i++)if(s[k][i]==null){const v=fn(i);if(v!=null&&isFinite(v))s[k][i]=v}};
+  const at=(k,i)=>s[k]?s[k][i]:null;
+  fill("liab",i=>at("assets",i)!=null&&at("equity",i)!=null?at("assets",i)-at("equity",i):null);
+  fill("ebitda",i=>at("ebit",i)!=null&&at("da",i)!=null?at("ebit",i)+at("da",i):null);
+  fill("fcf",i=>at("cfo",i)!=null&&at("capex",i)!=null?at("cfo",i)-at("capex",i):null);
+  fill("wc",i=>at("ca",i)!=null&&at("cl",i)!=null?at("ca",i)-at("cl",i):null);
+  fill("cashst",i=>at("cash",i)!=null||at("stinv",i)!=null?(at("cash",i)||0)+(at("stinv",i)||0):null);
+  fill("debt",i=>{const parts=[at("debt_nc",i),at("debt_c",i)].filter(v=>v!=null);
+    const leaseParts=[at("lease_nc",i),at("lease_c",i)].filter(v=>v!=null);
+    const leases=leaseParts.reduce((a,b)=>a+b,0);
+    if(parts.length)return parts.reduce((a,b)=>a+b,0)+leases||null;
+    if(at("debt_total",i)!=null)return at("debt_total",i)+leases||null;
+    return leases||null});
+  if(isREIT(c))fill("ffo",i=>at("net",i)!=null&&at("da",i)!=null?at("net",i)+at("da",i):null);
+  if(!fresh(c,"shares")||(last(s.shares||[])||1e18)<100000)
+    fill("shares",i=>{const e=at("eps",i),v=at("net",i);
+      return e&&v!=null&&Math.sign(e)===Math.sign(v)&&Math.abs(v/e)>10000?v/e:null});
+  const profShares=c.profile&&c.profile.shares_outstanding;
+  if(profShares>10000&&!fresh(c,"shares")){if(!s.shares)s.shares=Array(n).fill(null);
+    s.shares[n-1]=profShares}
+  if(!fresh(c,"eps"))
+    fill("eps",i=>{const sh=sharesAt(c,i);return at("net",i)!=null&&sh>10000?at("net",i)/sh:null});
+  // EPS incoherente con beneficio/acciones (p. ej. split no reflejado): se recalcula
+  if(s.eps)for(let i=0;i<n;i++){const e=s.eps[i],sh=sharesAt(c,i),v=at("net",i);
+    if(e&&sh>10000&&v){const r=Math.abs(e*sh/v);if(r>3||r<1/3)s.eps[i]=v/sh}}
+  if(!fresh(c,"divs"))
+    fill("divs",i=>{const sh=sharesAt(c,i);return at("dps",i)!=null&&sh>10000?at("dps",i)*sh:null});
+  const dpsBad=!fresh(c,"dps")||(lastR(c,"dps")!=null&&lastR(c,"divs")>0&&lastR(c,"shares")>10000&&
+    lastR(c,"dps")*lastR(c,"shares")<0.3*lastR(c,"divs"));
+  if(dpsBad)fill("dps",i=>{const sh=sharesAt(c,i);return at("divs",i)!=null&&sh>10000?at("divs",i)/sh:null});
+  if(!hasSeries(c,"cfo"))fill("cfo_proxy",i=>at("net",i)!=null&&at("da",i)!=null?at("net",i)+at("da",i):null);
+  const notes=[];
+  if(isFin(c))notes.push("Banca/seguros: sin EBIT, EBITDA ni capital circulante comparables; se muestra beneficio neto, margen neto, ROE, apalancamiento (pasivos/patrimonio) y valoración por PER y precio/valor en libros.");
+  if(isREIT(c))notes.push("REIT/inmobiliaria: además del beneficio neto se muestra FFO aproximado (beneficio neto + depreciación y amortización); el AFFO exige el CAPEX de mantenimiento, que no consta en la fuente, así que no se inventa.");
+  if(!fresh(c,"rev")&&fresh(c,"net"))notes.push("Ingresos no vigentes en la fuente: el P&L se lee por beneficio neto y EPS.");
+  if(!fresh(c,"rev")&&!fresh(c,"net"))notes.push("Fundamentales incompletos en la fuente (reorganización societaria o presentación extranjera): se muestra precio y balance, sin estimar resultados.");
+  c._equivNote=notes.join(" ");
+  return c;
+}
 function ddSeries(c,tag){let peak=0;const pts=inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]});
   const s=S("Drawdown %"+(tag||""),pts,fmtP,false,false,false,"R","#e74c3c");s.hidden=true;s.ddband=true;return s}
 
@@ -59,26 +122,24 @@ function approxForwardPE(c){
   return price&&q>0?{pe:price/(q*ppy),q,period:e[e.length-1].period,ppy}:null;
 }
 function quality(c){
-  const s=c.series,lastV=k=>last(s[k]);
-  const roic=(lastV("ebit")!=null&&((lastV("debt")||0)+(lastV("equity")||0)))?
-    100*lastV("ebit")/((lastV("debt")||0)+(lastV("equity")||0)):null;
-  const mf=lastV("rev")&&lastV("fcf")!=null?100*lastV("fcf")/lastV("rev"):null;
-  const ebitda=lastV("ebitda");
-  const nd=ebitda?((lastV("debt")||0)-(lastV("cashst")||0))/ebitda:null;
-  const growth=cagr(c,"rev",5);
+  derive(c);const m=metricsOf(c);
   const cap=(v,lo,hi)=>v==null?null:Math.max(0,Math.min(100,100*(v-lo)/(hi-lo)));
-  const parts=[cap(roic,0,35),cap(mf,-5,30),nd==null?null:100-cap(nd,-1,4),cap(growth,-5,20)].filter(v=>v!=null);
-  return{ticker:c.ticker,name:c.name,market:c.market||"",roic,mf,nd,growth,score:parts.length?parts.reduce((a,b)=>a+b,0)/parts.length:null};
+  const ndScore=m.nd==null?null:m.ndKind==="lev"?100-cap(m.nd,0,15):
+    m.ndKind==="pasivos"?100-cap(m.nd,0,90):100-cap(m.nd,-1,4);
+  const parts=[cap(m.roic,0,35),cap(m.mf,-5,30),ndScore,cap(m.growth,-5,20)].filter(v=>v!=null);
+  return{ticker:c.ticker,name:c.name,market:c.market||"",roic:m.roic,roicLbl:m.roicLbl,
+    mf:m.mf,mfLbl:m.mfLbl,nd:m.nd,ndLbl:m.ndLbl,growth:m.growth,
+    score:parts.length?parts.reduce((a,b)=>a+b,0)/parts.length:null};
 }
 function buildPanels(){
   const comps=B?[A,B]:[A], tag=c=>B?" "+c.ticker:"";
-  REF_DATE=comps.map(c=>c.price[c.price.length-1][0]).sort().pop();
+  REF_DATE=comps.map(c=>c.price.length?c.price[c.price.length-1][0]:refDate(c)).sort().pop();
   const P=[];
   const add=(title,series)=>P.push({title,series});
   if(TAB==="Chart"){
     // Un solo gráfico protagonista: precio logarítmico con el drawdown
     // integrado como banda en la parte baja del mismo panel.
-    if(B){const start=comps.map(c=>c.price[0][0]).sort().pop();
+    if(B){const start=comps.map(c=>c.price.length?c.price[0][0]:refDate(c)).sort().pop();
       const series=comps.map((c,ci)=>S(c.ticker,c.price.filter(p=>p[0]>=start).map(p=>[p[0],100*p[1]/priceAt(c,start)]),fmtN,false,false,false,"L",ci?"#7ea6d8":inkCol()));
       if(showDD())comps.forEach(c=>series.push(ddSeries(c," "+c.ticker)));
       add("Precio (base 100) + drawdown integrado",series);
@@ -86,11 +147,14 @@ function buildPanels(){
       if(showDD())series.push(ddSeries(A,""));
       add("Precio (log) + drawdown integrado",series);}
   }else if(TAB==="P&L"){add("P&L",comps.flatMap(c=>{
-      const out=[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true,false,false,"L",null,true)];
-      if(hasSeries(c,"ebit"))out.push(S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true,false,false,"L",null,true));
+      const out=[];
+      if(hasSeries(c,"rev"))out.push(S((isFin(c)?"Ingresos netos (LTM)":"Revenues (LTM)")+tag(c),zip(c,"rev"),fmtCur(c),true,false,false,"L",null,true));
+      if(fresh(c,"ebit"))out.push(S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true,false,false,"L",null,true));
       // Beneficio neto siempre: en aseguradoras/bancos (sin EBIT) es la
       // línea de beneficio que sustituye al EBIT, sin hueco vacío.
-      out.push(S("Beneficio neto (LTM)"+tag(c),zip(c,"net"),fmtCur(c),true,false,false,"L","#f59e0b",true));
+      if(hasSeries(c,"net"))out.push(S("Beneficio neto (LTM)"+tag(c),zip(c,"net"),fmtCur(c),true,false,false,"L","#f59e0b",true));
+      if(isREIT(c)&&hasSeries(c,"ffo"))out.push(S("FFO aprox. (LTM)"+tag(c),zip(c,"ffo"),fmtCur(c),true,false,false,"L","#48c9b0",true));
+      if(!out.length&&hasSeries(c,"eps"))out.push(S("EPS (LTM)"+tag(c),zip(c,"eps"),finFmt(c),true,false,false,"L",null,true));
       return out}));
   }else if(TAB==="PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
       series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#7ea6d8":inkCol()));
@@ -106,43 +170,95 @@ function buildPanels(){
       series.push(S("P/E trailing"+tag(c),peSeries(c),fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));});
     P.push({title:"Precio + PER trailing actual superpuestos",series,dual:true});
     add("Drawdown",comps.map(c=>{let peak=0;return S("Drawdown %"+tag(c),inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]}),fmtP)}));
-  }else if(TAB==="Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"]];
-    const cfCol={cfo:"#3b82f6",fcf:"#22c55e",acq:"#f2f5fa",net:"#f59e0b",repurchase:"#f7dc6f",divs:"#bb8fce",sbc:"#e74c3c",capex:"#8a94a6"};
-    add("Cash Flow",comps.flatMap(c=>keys.map(([k,n])=>S(n+tag(c),zip(c,k),fmtCur(c),true,false,false,"L",cfCol[k],true))));
+  }else if(TAB==="Cash Flow"){const keys=[["cfo","CFO (LTM)"],["fcf","FCF (LTM)"],["ffo","FFO aprox. (LTM)"],["acq","Cash Acq. (LTM)"],["net","Net Income (LTM)"],["repurchase","Repurchase Stock (LTM)"],["divs","Stk Divs (LTM)"],["sbc","Stk Comp (LTM)"],["capex","CAPEX (LTM)"],["cfo_proxy","Beneficio neto + D&A (aprox.)"]];
+    const cfCol={cfo:"#3b82f6",fcf:"#22c55e",ffo:"#48c9b0",acq:"#f2f5fa",net:"#f59e0b",repurchase:"#f7dc6f",divs:"#bb8fce",sbc:"#e74c3c",capex:"#8a94a6",cfo_proxy:"#85c1e9"};
+    // Solo series que constan: en banca no hay CAPEX comparable y en
+    // Europa falta a menudo la compensación en acciones; sin huecos.
+    add("Cash Flow",comps.flatMap(c=>keys.filter(([k])=>hasSeries(c,k)&&
+      (k!=="ffo"||isREIT(c))&&(k!=="cfo_proxy"||!hasSeries(c,"cfo")))
+      .map(([k,n])=>S(n+tag(c),zip(c,k),fmtCur(c),true,false,false,"L",cfCol[k],true))));
   }else if(TAB==="Balance"){const c=A;
     add("Balance",[S("Total Assets (FQ)",zip(c,"assets"),fmtCur(c),true,false,false,"L",null,true),S("Liabilities (FQ)",zip(c,"liab"),fmtCur(c),true,false,false,"L",null,true),S("Total Equity (FQ)",zip(c,"equity"),fmtCur(c),true,false,false,"L",null,true)]);
-    add("Deuda y caja",[S("Total Debt (FQ)",zip(c,"debt"),fmtCur(c),true,false,false,"L",null,true),S("Cash/ST Investments (FQ)",zip(c,"cashst"),fmtCur(c),true,false,false,"L",null,true)]);
-    add("Ratios",[S("EBIT / IE (LTM)",ratio(c,"ebit","interest"),fmtX),S("Net Debt / EBITDA (LTM)",zip(c,null,(cc,i)=>cc.series.ebitda[i]?((cc.series.debt[i]||0)-(cc.series.cashst[i]||0))/cc.series.ebitda[i]:null),fmtX)]);
-    add("Capital circulante",[S("Working Capital (FQ)",zip(c,"wc"),fmtCur(c),true,false,false,"L",null,true),S("Net WC (FQ)",zip(c,"netwc"),fmtCur(c),true,false,false,"L",null,true)]);
+    if(hasSeries(c,"debt"))add("Deuda y caja",[S("Total Debt (FQ)",zip(c,"debt"),fmtCur(c),true,false,false,"L",null,true),S("Cash/ST Investments (FQ)",zip(c,"cashst"),fmtCur(c),true,false,false,"L",null,true)]);
+    else add("Pasivos y patrimonio",[S("Pasivos totales (FQ)",zip(c,"liab"),fmtCur(c),true,false,false,"L",null,true),S("Patrimonio (FQ)",zip(c,"equity"),fmtCur(c),true,false,false,"L",null,true),S("Caja e inv. a corto (FQ)",zip(c,"cashst"),fmtCur(c),true,false,false,"L",null,true)]);
+    if(isFin(c)||!fresh(c,"ebit"))
+      add("Solvencia y rentabilidad",[S("ROE (LTM)",ratio(c,"net","equity",100),fmtP),
+        S("ROA (LTM)",ratio(c,"net","assets",100),fmtP),
+        S("Patrimonio / Activos % (FQ)",ratio(c,"equity","assets",100),fmtP),
+        S("Apalancamiento pasivos/patrimonio (FQ)",ratio(c,"liab","equity"),fmtX)]);
+    else
+      add("Ratios",[S("EBIT / IE (LTM)",ratio(c,"ebit","interest"),fmtX),S("Net Debt / EBITDA (LTM)",zip(c,null,(cc,i)=>cc.series.ebitda[i]?((cc.series.debt[i]||0)-(cc.series.cashst[i]||0))/cc.series.ebitda[i]:null),fmtX),
+        S("Patrimonio / Activos % (FQ)",ratio(c,"equity","assets",100),fmtP)]);
+    if(hasSeries(c,"wc"))
+      add("Capital circulante",[S("Working Capital (FQ)",zip(c,"wc"),fmtCur(c),true,false,false,"L",null,true),S("Net WC (FQ)",zip(c,"netwc"),fmtCur(c),true,false,false,"L",null,true)]);
+    else
+      // Banca/seguros/REIT no presentan circulante: solvencia en su lugar.
+      add("Solvencia",[S("Patrimonio / Activos % (FQ)",ratio(c,"equity","assets",100),fmtP,true),
+        S("Pasivos / Activos % (FQ)",ratio(c,"liab","assets",100),fmtP,true)]);
   }else if(TAB==="Deuda"){
     const sum=(c,keys)=>zip(c,null,(cc,i)=>{const vs=keys.map(k=>cc.series[k][i]).filter(v=>v!=null);return vs.length?vs.reduce((a,b)=>a+b,0):null});
     const net=c=>zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null?cc.series.debt[i]-cc.series.cashst[i]:null);
-    add("Deuda y caja",comps.flatMap(c=>[
+    add("Deuda y caja",comps.flatMap(c=>hasSeries(c,"debt")?[
       S("Deuda total (FQ)"+tag(c),zip(c,"debt"),fmtCur(c),true,false,false,"L","#e74c3c",true),
       S("Deuda neta (FQ)"+tag(c),net(c),fmtCur(c),true,false,false,"L","#f59e0b",true),
+      S("Caja e inv. a corto (FQ)"+tag(c),zip(c,"cashst"),fmtCur(c),true,false,false,"L","#2ecc71",true)]:[
+      // Sin deuda desglosada en la fuente: pasivos totales, etiquetados.
+      S("Pasivos totales (FQ)"+tag(c),zip(c,"liab"),fmtCur(c),true,false,false,"L","#e74c3c",true),
+      S("Patrimonio (FQ)"+tag(c),zip(c,"equity"),fmtCur(c),true,false,false,"L","#f59e0b",true),
       S("Caja e inv. a corto (FQ)"+tag(c),zip(c,"cashst"),fmtCur(c),true,false,false,"L","#2ecc71",true)]));
-    add("Corto frente a largo plazo",comps.flatMap(c=>[
+    const cortoLargo=comps.flatMap(c=>[
       S("Vence a corto plazo (FQ)"+tag(c),sum(c,["debt_c","lease_c"]),fmtCur(c),true,false,false,"L","#f1948a",true),
       S("Deuda a largo plazo (FQ)"+tag(c),sum(c,["debt_nc","lease_nc"]),fmtCur(c),true,false,false,"L","#4da3ff",true),
-      S("Arrendamientos (FQ)"+tag(c),sum(c,["lease_c","lease_nc"]),fmtCur(c),true,false,false,"L","#bb8fce",true)]));
-    add("Deuda neta / EBITDA",comps.map(c=>S("Deuda neta/EBITDA (LTM)"+tag(c),
-      zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null&&cc.series.ebitda[i]>0?(cc.series.debt[i]-cc.series.cashst[i])/cc.series.ebitda[i]:null),fmtX,false,false,false,"L","#f7c948")));
-    add("Cobertura de intereses",comps.map(c=>S("EBIT / intereses (LTM)"+tag(c),ratio(c,"ebit","interest"),fmtX,false,false,false,"L","#48c9b0")));
-  }else if(TAB==="Retornos"){add("Retornos",comps.flatMap(c=>[
-      S("ROIC (LTM)"+tag(c),ratio(c,"ebit",(cc,i)=>(cc.series.debt[i]||0)+(cc.series.equity[i]||0),100),fmtP),
-      S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP),S("ROA (LTM)"+tag(c),ratio(c,"net","assets",100),fmtP)]));
+      S("Arrendamientos (FQ)"+tag(c),sum(c,["lease_c","lease_nc"]),fmtCur(c),true,false,false,"L","#bb8fce",true)])
+      .filter(x=>x.pts.length);
+    if(cortoLargo.length)add("Corto frente a largo plazo",cortoLargo);
+    else add("Solvencia",comps.flatMap(c=>[
+      S("Patrimonio / Activos % (FQ)"+tag(c),ratio(c,"equity","assets",100),fmtP,true),
+      S("Pasivos / Activos % (FQ)"+tag(c),ratio(c,"liab","assets",100),fmtP,true)]));
+    add("Deuda neta / EBITDA",comps.flatMap(c=>{
+      const nd=zip(c,null,(cc,i)=>cc.series.debt[i]!=null&&cc.series.cashst[i]!=null&&cc.series.ebitda[i]>0?(cc.series.debt[i]-cc.series.cashst[i])/cc.series.ebitda[i]:null);
+      if(nd.length&&fresh(c,"ebitda"))return[S("Deuda neta/EBITDA (LTM)"+tag(c),nd,fmtX,false,false,false,"L","#f7c948")];
+      // Banca/seguros/REIT sin EBITDA comparable: apalancamiento real.
+      return isFin(c)?[S("Apalancamiento pasivos/patrimonio (FQ)"+tag(c),ratio(c,"liab","equity"),fmtX,false,false,false,"L","#f7c948")]
+        :[S("Pasivos / Activos % (FQ)"+tag(c),ratio(c,"liab","assets",100),fmtP,false,false,false,"L","#f7c948")]}));
+    add("Cobertura de intereses",comps.flatMap(c=>{
+      if(fresh(c,"ebit")&&hasSeries(c,"interest"))
+        return[S("EBIT / intereses (LTM)"+tag(c),ratio(c,"ebit","interest"),fmtX,false,false,false,"L","#48c9b0")];
+      if(hasSeries(c,"ebitda")&&hasSeries(c,"interest"))
+        return[S("EBITDA / intereses (LTM)"+tag(c),ratio(c,"ebitda","interest"),fmtX,false,false,false,"L","#48c9b0")];
+      // Sin cobertura comparable: ROE como lectura de solvencia/rentabilidad.
+      return[S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP,false,false,false,"L","#48c9b0")]}));
+  }else if(TAB==="Retornos"){add("Retornos",comps.flatMap(c=>{
+      const out=[];
+      if(fresh(c,"ebit"))out.push(S("ROIC (LTM)"+tag(c),ratio(c,"ebit",(cc,i)=>(cc.series.debt[i]||0)+(cc.series.equity[i]||0),100),fmtP));
+      out.push(S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP),
+        S("ROA (LTM)"+tag(c),ratio(c,"net","assets",100),fmtP));
+      if(isREIT(c)&&hasSeries(c,"ffo"))out.push(S("FFO / Activos % (LTM)"+tag(c),ratio(c,"ffo","assets",100),fmtP));
+      return out}));
   }else if(TAB==="Acciones en circulación"){add("Acciones",comps.map(c=>S("Acciones en circulación"+tag(c),zip(c,"shares"),v=>(v/1e6).toFixed(0)+" M")));
   }else if(TAB==="Margen EBIT"){
     const anyNet=comps.some(c=>marginKey(c)==="net");
     add(comps.length===1?(anyNet?"Margen neto (sin EBIT comparable)":"Margen EBIT"):"Margen EBIT / neto",
-      comps.map(c=>S(marginLabel(c)+" % (LTM)"+tag(c),ratio(c,marginKey(c),"rev",100),fmtP,true)));
+      comps.flatMap(c=>{const out=[S(marginLabel(c)+" % (LTM)"+tag(c),ratio(c,marginKey(c),"rev",100),fmtP,true)];
+        if(isREIT(c)&&hasSeries(c,"ffo"))out.push(S("Margen FFO % (LTM)"+tag(c),ratio(c,"ffo","rev",100),fmtP,true,false,false,"L","#48c9b0"));
+        return out}));
   }else if(TAB==="Valoración"){
     const mult=(c,fn)=>zip(c,null,(cc,i)=>{const v=fn(cc,i);return v!=null&&v>0&&v<=120?v:null});
-    const defs=[["EV/EBITDA",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebitda[i]>0?e/cc.series.ebitda[i]:null})],
+    const allDefs=[["PER (precio/beneficio)",c=>mult(c,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]);return p&&cc.series.eps[i]>0?p/cc.series.eps[i]:null})],
+      ["EV/EBITDA",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebitda[i]>0?e/cc.series.ebitda[i]:null})],
       ["EV/EBIT",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebit[i]>0?e/cc.series.ebit[i]:null})],
       ["EV/FCF",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.fcf[i]>0?e/cc.series.fcf[i]:null})],
       ["P/FCF",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.fcf[i]>0?m/cc.series.fcf[i]:null})],
-      ["P/B (precio/valor en libros)",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.equity[i]>0?m/cc.series.equity[i]:null})]];
+      ["P/FFO (precio/FFO aprox.)",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.ffo&&cc.series.ffo[i]>0?m/cc.series.ffo[i]:null})],
+      ["P/B (precio/valor en libros)",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.equity[i]>0?m/cc.series.equity[i]:null})],
+      ["P/S (precio/ventas)",c=>mult(c,(cc,i)=>{const m=mktcap(cc,i);return m&&cc.series.rev[i]>0?m/cc.series.rev[i]:null})]];
+    // Banca/seguros: EV no es comparable (la deuda es materia prima);
+    // PER, P/B y P/S son sus múltiplos. REIT: P/FFO. Solo paneles con datos.
+    const defs=allDefs.filter(([name,fn])=>{
+      if(name.startsWith("EV/")&&comps.every(c=>isFin(c)))return false;
+      if(name.startsWith("P/FFO")&&!comps.some(c=>isREIT(c)))return false;
+      if(name.startsWith("PER")&&!comps.every(c=>isFin(c)))return false;
+      return comps.some(c=>fn(c).length)});
     defs.forEach(([name,fn])=>{const series=[];
       comps.forEach(c=>{const pts=fn(c);series.push(S(name+tag(c),pts,fmtX));
         if(!B){const st=stats(inRange(pts));if(st.med)series.push(
@@ -167,12 +283,21 @@ function buildPanels(){
     add("Importes devueltos (LTM)",comps.flatMap(c=>[
       S("Dividendos pagados (LTM)"+tag(c),zip(c,"divs"),fmtCur(c),true,false,false,"L","#bb8fce",true),
       S("Recompras (LTM)"+tag(c),zip(c,"repurchase"),fmtCur(c),true,false,false,"L","#f7dc6f",true)]));
-  }else if(TAB==="Por acción"){add("Por acción",comps.flatMap(c=>[
-      S("EPS (LTM)"+tag(c),zip(c,"eps"),finFmt(c),true,false,false,"L",null,true),
-      S("FCF por acción"+tag(c),ratio(c,"fcf","shares"),finFmt(c),true,false,false,"L",null,true),
-      S("Dividendo por acción"+tag(c),zip(c,"dps"),finFmt(c),true,false,false,"L",null,true)]));
+  }else if(TAB==="Por acción"){add("Por acción",comps.flatMap(c=>{
+      const out=[];
+      if(hasSeries(c,"eps"))out.push(S("EPS (LTM)"+tag(c),zip(c,"eps"),finFmt(c),true,false,false,"L",null,true));
+      if(isREIT(c)&&hasSeries(c,"ffo"))out.push(S("FFO por acción aprox."+tag(c),ratioShares(c,"ffo"),finFmt(c),true,false,false,"L","#48c9b0",true));
+      if(hasSeries(c,"fcf")&&!isFin(c))out.push(S("FCF por acción"+tag(c),ratioShares(c,"fcf"),finFmt(c),true,false,false,"L",null,true));
+      else if(hasSeries(c,"cfo")&&!isFin(c))out.push(S("CFO por acción"+tag(c),ratioShares(c,"cfo"),finFmt(c),true,false,false,"L",null,true));
+      if(hasSeries(c,"equity")&&hasSeries(c,"shares"))out.push(S("Valor en libros por acción"+tag(c),ratioShares(c,"equity"),finFmt(c),true,false,false,"L","#85c1e9",true));
+      if(hasSeries(c,"dps"))out.push(S("Dividendo por acción"+tag(c),zip(c,"dps"),finFmt(c),true,false,false,"L",null,true));
+      return out}));
   }
-  PANELS=P;
+  // Sin series vacías en leyenda ni paneles huecos: lo que no consta se
+  // explica en la nota de la plantilla, no se dibuja como hueco.
+  PANELS=P.map(p=>({...p,series:p.series.filter(x=>x.pts&&x.pts.length)}))
+    .filter(p=>p.series.length);
+  if(!PANELS.length)PANELS=[{title:TAB,series:[]}];
 }
 function rangeCut(){
   if(RANGE==="ALL"||!REF_DATE)return null;
@@ -200,21 +325,22 @@ function inRange(pts){
 }
 function deudaInfo(el){
   const chips=compsInfo().map(c=>{
-    const s=c.series;let i=s.debt.length-1;while(i>=0&&s.debt[i]==null)i--;
+    derive(c);const s=c.series,m=metricsOf(c);
     const tag=B?" "+c.ticker:"",chip=(n,v)=>`<span class="chip">${n}: <b>${v}</b></span>`,fb=fmtCur(c);
-    if(i<0)return chip("Deuda"+tag,"sin datos en la fuente");
-    const net=s.cashst[i]!=null?s.debt[i]-s.cashst[i]:null;
-    let nd=null;for(let j=i;j>=0;j--){if(s.debt[j]!=null&&s.cashst[j]!=null&&s.ebitda[j]>0){nd=(s.debt[j]-s.cashst[j])/s.ebitda[j];break}}
-    let cov=null;for(let j=s.ebit.length-1;j>=0;j--){if(s.ebit[j]!=null&&s.interest[j]){cov=s.ebit[j]/s.interest[j];break}}
-    const corto=[s.debt_c[i],s.lease_c[i]].filter(v=>v!=null);
+    const debt=lastR(c,"debt"),cash=lastR(c,"cashst"),liab=lastR(c,"liab"),eq=lastR(c,"equity");
+    if(debt==null&&liab==null)return chip("Deuda"+tag,"sin datos en la fuente");
+    const net=debt!=null&&cash!=null?debt-cash:null;
+    const corto=[lastR(c,"debt_c"),lastR(c,"lease_c")].filter(v=>v!=null);
     const cortoV=corto.length?corto.reduce((a,b)=>a+b,0):null;
-    return chip("Deuda total"+tag,fb(s.debt[i]))+chip("Deuda neta"+tag,fb(net))+
-      chip("Caja"+tag,fb(s.cashst[i]))+chip("Deuda neta/EBITDA"+tag,fmtX(nd))+
-      chip("Cobertura intereses"+tag,fmtX(cov))+
-      chip("Vence a corto"+tag,cortoV==null?"—":fb(cortoV)+(s.debt[i]?" ("+(100*cortoV/s.debt[i]).toFixed(0)+"%)":""))+
-      chip("Dato"+tag,fmtDate(c.dates[i]));
+    return (debt!=null?chip("Deuda total"+tag,fb(debt))+chip("Deuda neta"+tag,fb(net))
+      :chip("Pasivos totales"+tag,fb(liab))+chip("Patrimonio"+tag,fb(eq)))+
+      chip("Caja"+tag,fb(cash))+
+      chip(m.ndLbl+tag,m.nd==null?"—":(m.ndKind==="pasivos"?fmtP(m.nd):fmtX(m.nd)))+
+      chip(m.covLbl+tag,fmtX(m.cov))+
+      chip("Vence a corto"+tag,cortoV==null?"sin desglose en la fuente":fb(cortoV)+(debt?" ("+(100*cortoV/debt).toFixed(0)+"%)":""))+
+      chip("Dato"+tag,fmtDate(lastDate(c,debt!=null?"debt":"liab")||refDate(c)));
   }).join("");
-  el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Cómo leerla: deuda neta = deuda total (incluye arrendamientos) menos caja e inversiones a corto; si es negativa, la empresa tiene caja neta. Deuda neta/EBITDA dice cuántos años de EBITDA harían falta para pagarla (menos es más cómodo); cobertura = EBIT / intereses (más es más cómodo). «Vence a corto» es lo que el balance clasifica a menos de un año; el calendario de vencimientos año a año no consta en los datos gratuitos, así que no se inventa.</p>`;
+  el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Cómo leerla: deuda neta = deuda total (incluye arrendamientos) menos caja e inversiones a corto; si es negativa, la empresa tiene caja neta. Deuda neta/EBITDA dice cuántos años de EBITDA harían falta para pagarla (menos es más cómodo); cobertura = EBIT o EBITDA / intereses (más es más cómodo). En banca y seguros la deuda es materia prima: se lee el apalancamiento pasivos/patrimonio y el patrimonio sobre activos. Si la fuente no desglosa la deuda, se muestran los pasivos totales etiquetados, sin inventar el desglose ni vencimientos año a año.</p>`;
 }
 function perInfo(){
   const el=$("perinfo");if(TAB==="Deuda"){deudaInfo(el);return}
@@ -231,7 +357,9 @@ function perInfo(){
     }).join("");
     el.innerHTML=`<div class="perchips">${chips}</div><p class="note">Retorno total = rentabilidad por dividendo + recompras netas sobre capitalización (LTM). Payout = dividendos pagados / beneficio neto; por encima del 100% la empresa devuelve más de lo que gana. Si una serie no consta en la fuente, va vacía, sin estimar.</p>`;
     return}
-  if(TAB!=="PER vs Chart"&&TAB!=="PER"){el.innerHTML="";return}
+  if(TAB!=="PER vs Chart"&&TAB!=="PER"){
+    const note=compsInfo().map(c=>{derive(c);return c._equivNote}).filter(Boolean).join(" ");
+    el.innerHTML=note?`<p class="note">${esc(note)}</p>`:"";return}
   const chips=compsInfo().map(c=>{
     const pe=inRange(peSeries(c)),pr=inRange(c.price);
     const cur=pe.length?pe[pe.length-1][1]:null,price=pr.length?pr[pr.length-1][1]:null;
@@ -402,17 +530,17 @@ async function renderRanking(){
   const rows=[];
   for(const t of tickers){
     let c=CACHE[t];
-    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=await r.json();CACHE[t]=c}}catch(_){}}
+    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=derive(await r.json());CACHE[t]=c}}catch(_){}}
     if(c)rows.push(quality(c));
   }
   const key={score:"score",roic:"roic",mf:"mf",nd:"nd",growth:"growth"}[RANK_SORT];
   rows.sort((a,b)=>RANK_SORT==="nd"?(a.nd??1e9)-(b.nd??1e9):(b[key]??-1e9)-(a[key]??-1e9));
   window._rankRows=rows;
   const btn=(k,n)=>`<button data-rank="${k}" class="${RANK_SORT===k?"on":""}">${n}</button>`;
-  let h=`<p class="note" style="padding:4px 2px">${fav.length?"Ranking de tus favoritos (guardados en este navegador).":"Aún no hay favoritos: ranking de empresas abiertas en esta sesión. Marca ☆ Favorito para fijar las tuyas."} Puntuación 0-100 con ROIC, margen FCF, deuda neta/EBITDA y crecimiento de ingresos 5a; pulsa una columna para ordenar.</p>
-  <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC")}${btn("mf","Margen FCF")}${btn("nd","Deuda neta/EBITDA")}${btn("growth","Crecimiento 5a")}<button id="csvrank">Descargar CSV</button></div>`;
+  let h=`<p class="note" style="padding:4px 2px">${fav.length?"Ranking de tus favoritos (guardados en este navegador).":"Aún no hay favoritos: ranking de empresas abiertas en esta sesión. Marca ☆ Favorito para fijar las tuyas."} Puntuación 0-100 con ROIC o ROE, margen FCF o equivalente, deuda o apalancamiento y crecimiento 5a; pulsa una columna para ordenar.</p>
+  <div class="rankctl">${btn("score","Puntuación")}${btn("roic","ROIC/ROE")}${btn("mf","Margen caja")}${btn("nd","Deuda/apalancamiento")}${btn("growth","Crecimiento 5a")}<button id="csvrank">Descargar CSV</button></div>`;
   if(!rows.length)h+='<div class="empty"><b>Sin empresas para clasificar</b>Abre alguna empresa o marca favoritos con ☆ y el ranking se construye solo.</div>';
-  else h+=`<div class="tblwrap"><table><thead><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC</th><th>Margen FCF</th><th>Deuda neta/EBITDA</th><th>Ingresos CAGR 5a</th></tr></thead><tbody>`+
+  else h+=`<div class="tblwrap"><table><thead><tr><th>#</th><th>Empresa</th><th>Puntuación</th><th>ROIC/ROE</th><th>Margen caja</th><th>Deuda/apalancamiento</th><th>Crecimiento 5a</th></tr></thead><tbody>`+
     rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${r.ticker}</b> ${esc(r.name)}${r.market?` <span class="badge">${esc(r.market)}</span>`:""}</td><td><b>${r.score==null?"—":r.score.toFixed(0)}</b></td><td>${fmtP(r.roic)}</td><td>${fmtP(r.mf)}</td><td>${fmtX(r.nd)}</td><td>${fmtP(r.growth)}</td></tr>`).join("")+"</tbody></table></div>";
   $("extra").innerHTML=h;$("legend").innerHTML="";
   $("extra").querySelectorAll("[data-rank]").forEach(b=>b.onclick=()=>{RANK_SORT=b.dataset.rank;renderRanking()});
@@ -454,7 +582,7 @@ function draw(){
       return{mn,mx,log,fmt:list[0].fmt,
         Y:v=>log?bot-(bot-top)*(Math.log(Math.max(v,mn))-Math.log(mn))/(Math.log(mx)-Math.log(mn)):bot-(bot-top)*(v-mn)/(mx-mn)}};
     const scales={};
-    if(panel.dual){
+    if(panel.dual&&vis.some(s=>s.axis==="R")&&vis.some(s=>s.axis!=="R")){
       scales.L=scaleFor(vis.filter(s=>s.axis!=="R").length?vis.filter(s=>s.axis!=="R"):panel.series.filter(s=>s.axis!=="R"));
       scales.R=scaleFor(vis.filter(s=>s.axis==="R").length?vis.filter(s=>s.axis==="R"):panel.series.filter(s=>s.axis==="R"));
     }else scales.L=scaleFor(vis);
@@ -465,7 +593,7 @@ function draw(){
     const X=d=>left+(right-left)*(new Date(d)-d0)/Math.max(1,(d1-d0));
     x.strokeStyle=pal().grid;x.fillStyle=pal().axis;x.font="10.5px system-ui";
     for(let g=0;g<=4;g++){const y=bot-(bot-top)*g/4;x.beginPath();x.moveTo(left,y);x.lineTo(right,y);x.globalAlpha=.55;x.stroke();x.globalAlpha=1;
-      if(panel.dual){
+      if(panel.dual&&scales.R){
         const vl=log?Math.exp(Math.log(mn)+(Math.log(mx)-Math.log(mn))*g/4):mn+(mx-mn)*g/4;
         const vr=scales.R.mn+(scales.R.mx-scales.R.mn)*g/4;
         x.fillStyle="#f59e0b";x.fillText(scales.R.fmt(vr),right+6,y+4);
@@ -556,18 +684,26 @@ function renderLegend(){
   }));
 }
 function tableRows(){
-  const years={};A.dates.forEach((d,i)=>{const y=d.slice(0,4);if(!years[y]||A.series.rev[i]!=null)years[y]=i});
+  derive(A);
+  const anchor=["net","assets","rev"].map(k=>lastDate(A,k)).filter(Boolean).sort().pop()||A.dates[A.dates.length-1];
+  const years={};A.dates.forEach((d,i)=>{const y=d.slice(0,4);
+    if(d<=anchor&&(!years[y]||A.series.net[i]!=null||A.series.assets[i]!=null))years[y]=i});
   const ys=Object.keys(years).sort().slice(-10);
-  const defs=[["Ingresos","rev"],["EBIT","ebit"],["Beneficio neto","net"],["CFO","cfo"],["FCF","fcf"],
-    ["CAPEX","capex"],[marginLabel(A)+" %",null],["EPS","eps"],["Dividendo/acción","dps"],["Acciones","shares"]];
+  const defs=[[isFin(A)?"Ingresos netos":"Ingresos","rev"],["EBIT","ebit"],["Beneficio neto","net"],
+    ["FFO aprox.","ffo"],["CFO","cfo"],["FCF","fcf"],["CAPEX","capex"],[marginLabel(A)+" %",null],
+    ["ROE %","roe"],["EPS","eps"],["Dividendo/acción","dps"],["Activos","assets"],
+    ["Pasivos","liab"],["Patrimonio","equity"],["Deuda","debt"],["Acciones","shares"]];
   const mk=marginKey(A);
   const rows=defs.map(([n,k])=>[n,...ys.map(y=>{const i=years[y];
-    return k?A.series[k][i]:(A.series.rev[i]&&A.series[mk][i]!=null?100*A.series[mk][i]/A.series.rev[i]:null)})]);
+    if(k==="roe")return A.series.net[i]!=null&&A.series.equity[i]>0?100*A.series.net[i]/A.series.equity[i]:null;
+    return k?(A.series[k]?A.series[k][i]:null):(A.series.rev[i]&&A.series[mk][i]!=null?100*A.series[mk][i]/A.series.rev[i]:null)})])
+    .filter(r=>r.slice(1).some(v=>v!=null));
   return{ys,rows};
 }
 function growthRows(){
-  return [["Ingresos","rev"],["EPS","eps"],["FCF","fcf"]].map(([n,k])=>
-    [n,...[1,3,5,10].map(y=>cagr(A,k,y))]);
+  const defs=[["Ingresos","rev"],["Beneficio neto","net"],["EPS","eps"],["FCF","fcf"]];
+  if(isREIT(A)&&hasSeries(A,"ffo"))defs.push(["FFO aprox.","ffo"]);
+  return defs.map(([n,k])=>[n,...[1,3,5,10].map(y=>cagr(A,k,y))]);
 }
 function downloadCSV(name,rows){
   const esc=v=>v==null?"":typeof v==="number"?String(Math.round(v*100)/100):`"${String(v).replace(/"/g,'""')}"`;
@@ -578,7 +714,7 @@ function downloadCSV(name,rows){
 }
 function exportCSV(){
   if(TAB==="Ranking calidad"&&window._rankRows){
-    downloadCSV("ranking-calidad.csv",[["#","Ticker","Empresa","Mercado","Puntuación","ROIC %","Margen FCF %","Deuda neta/EBITDA","Ingresos CAGR 5a %"],
+    downloadCSV("ranking-calidad.csv",[["#","Ticker","Empresa","Mercado","Puntuación","ROIC/ROE %","Margen caja %","Deuda/apalancamiento","Crecimiento 5a %"],
       ...window._rankRows.map((r,i)=>[i+1,r.ticker,r.name,r.market,r.score,r.roic,r.mf,r.nd,r.growth])]);return}
   const{ys,rows}=tableRows();
   downloadCSV(`${A.ticker}-tabla.csv`,[[`${A.ticker} ${A.name}`,...ys],...rows,[],
@@ -586,7 +722,7 @@ function exportCSV(){
 }
 function renderTable(){
   const{ys,rows}=tableRows();const fb=fmtCur(A);
-  const fmtFor=n=>n.startsWith("Margen")?fmtP:n==="EPS"||n.startsWith("Dividendo")?finFmt(A):
+  const fmtFor=n=>n.startsWith("Margen")||n==="ROE %"?fmtP:n==="EPS"||n.startsWith("Dividendo")?finFmt(A):
     n==="Acciones"?v=>v==null?"—":(v/1e6).toFixed(0)+" M":fb;
   let h=`<div class="rankctl"><button id="csvtable">Descargar CSV</button></div>`+
     "<div class='tblwrap'><table><thead><tr><th>Concepto (LTM)</th>"+ys.map(y=>`<th>${y}</th>`).join("")+"</tr></thead><tbody>";
@@ -604,7 +740,7 @@ async function renderCalendar(){
   const rows=[];
   for(const t of tickers){
     let c=CACHE[t];
-    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=await r.json();CACHE[t]=c}}catch(_){}}
+    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=derive(await r.json());CACHE[t]=c}}catch(_){}}
     if(c)rows.push(c);
   }
   const today=new Date().toISOString().slice(0,10);
@@ -664,9 +800,8 @@ function infoPanel(){
   const y52=c.price.filter(p=>new Date(p[0])>=cutoff).map(p=>p[1]);
   const lo52=y52.length?Math.min(...y52):null,hi52=y52.length?Math.max(...y52):null;
   const pos52=price!=null&&hi52>lo52?100*(price-lo52)/(hi52-lo52):null;
-  const nd=last(s.ebitda)>0&&last(s.debt)!=null?((last(s.debt)||0)-(last(s.cashst)||0))/last(s.ebitda):null;
-  const roic=last(s.ebit)!=null&&((last(s.debt)||0)+(last(s.equity)||0))?100*last(s.ebit)/((last(s.debt)||0)+(last(s.equity)||0)):null;
-  const mf=last(s.rev)&&last(s.fcf)!=null?100*last(s.fcf)/last(s.rev):null;
+  const m=metricsOf(c);
+  const nd=m.nd,roic=m.roic,mf=m.mf;
   const ne=c.next_earnings;
   const row=(n,v)=>`<div class="irow"><span>${n}</span>${v==null||v===""?'<b class="nodata">sin datos</b>':`<b>${v}</b>`}</div>`;
   const sec=n=>`<div class="isec">${n}</div>`;
@@ -682,7 +817,9 @@ function infoPanel(){
     row("Capitalización",mc?fb(mc):null)+
     row("PER trailing",per?fmtX(per):null)+
     row(fwd&&fwd.consensus?"PER forward (consenso)":"PER forward aprox.",fwd?fmtX(fwd.pe):null)+
-    row("EV/EBITDA",evebitda?fmtX(evebitda):null)+
+    row(isFin(c)?"P/B (precio/valor en libros)":"EV/EBITDA",
+      isFin(c)?(m.pb?fmtX(m.pb):null):(evebitda?fmtX(evebitda):(m.pb?fmtX(m.pb)+" (P/B)":null)))+
+    row("P/S (precio/ventas)",m.ps?fmtX(m.ps):null)+
     row("Rent. dividendo",dy!=null?fmtP(dy):null)+
     row("Dividendo/acción",last(s.dps)!=null?finFmt(c)(last(s.dps)):null)+
     row("Rango 52 sem.",lo52!=null?pf(lo52)+" – "+pf(hi52):null)+
@@ -690,9 +827,10 @@ function infoPanel(){
     sec("Calidad y crecimiento")+
     row("Ingresos CAGR 5a",fmtP(cagr(c,"rev",5))==="—"?null:fmtP(cagr(c,"rev",5)))+
     row("Ingresos CAGR 10a",fmtP(cagr(c,"rev",10))==="—"?null:fmtP(cagr(c,"rev",10)))+
-    row("Deuda neta/EBITDA",nd!=null?fmtX(nd):null)+
-    row("ROIC",roic!=null?fmtP(roic):null)+
-    row("Margen FCF",mf!=null?fmtP(mf):null)+
+    row(m.ndLbl,nd!=null?(m.ndKind==="pasivos"?fmtP(nd):fmtX(nd)):null)+
+    row(m.roicLbl,roic!=null?fmtP(roic):null)+
+    row(m.mfLbl,mf!=null?fmtP(mf):null)+
+    (m.eqRatio!=null?row("Patrimonio/Activos",fmtP(m.eqRatio)):"")+
     sec("Eventos")+
     row("Próximos resultados",ne&&ne.date?fmtDate(ne.date)+(ne.estimate?" (estimada)":" (confirmada)"):null)+
     (pr.website?row("Web oficial",`<a href="${esc(pr.website)}" target="_blank" rel="noopener">${esc(pr.website.replace(/^https?:\/\//,""))}</a>`):"")+
@@ -710,29 +848,52 @@ let SECTORS=null,PRESENTACION=false;
 async function loadSectors(){if(SECTORS!==null)return SECTORS;
   try{const r=await fetch("data/sectors.json");SECTORS=r.ok?await r.json():{}}catch(_){SECTORS={}}
   return SECTORS}
-function metricsOf(c){const s=c.series,lv=k=>last(s[k]);
-  const nd=lv("ebitda")>0&&lv("debt")!=null?((lv("debt")||0)-(lv("cashst")||0))/lv("ebitda"):null;
-  const roic=lv("ebit")!=null&&((lv("debt")||0)+(lv("equity")||0))?100*lv("ebit")/((lv("debt")||0)+(lv("equity")||0)):null;
+function metricsOf(c){derive(c);const lv=k=>lastR(c,k);
+  const fin=isFin(c),reit=isREIT(c);
+  let nd=lv("ebitda")>0&&lv("debt")!=null?((lv("debt")||0)-(lv("cashst")||0))/lv("ebitda"):null;
+  let ndLbl="Deuda neta/EBITDA",ndKind="nd";
+  if(nd==null&&fin&&lv("liab")!=null&&lv("equity")>0){nd=lv("liab")/lv("equity");ndLbl="Apalancamiento pasivos/patrimonio";ndKind="lev"}
+  else if(nd==null&&lv("liab")!=null&&lv("assets")>0){nd=100*lv("liab")/lv("assets");ndLbl="Pasivos/Activos %";ndKind="pasivos"}
+  let roic=lv("ebit")!=null&&((lv("debt")||0)+(lv("equity")||0))?100*lv("ebit")/((lv("debt")||0)+(lv("equity")||0)):null;
+  let roicLbl="ROIC";
+  const roe=lv("net")!=null&&lv("equity")>0?100*lv("net")/lv("equity"):null;
+  if(roic==null){roic=roe;roicLbl="ROE"}
   const ebitm=lv("rev")&&lv("ebit")!=null?100*lv("ebit")/lv("rev"):null;
   const netm=lv("rev")&&lv("net")!=null?100*lv("net")/lv("rev"):null;
   const margin=ebitm!=null?ebitm:netm,marginLbl=ebitm!=null?"Margen EBIT":"Margen neto";
-  const mf=lv("rev")&&lv("fcf")!=null?100*lv("fcf")/lv("rev"):null;
-  const growth=cagr(c,"rev",5);
-  const pe=peSeries(c),per=pe.length?pe[pe.length-1][1]:null;
-  return{nd,roic,ebitm,netm,margin,marginLbl,mf,growth,per}}
+  let mf=lv("rev")&&lv("fcf")!=null&&!fin?100*lv("fcf")/lv("rev"):null,mfLbl="Margen FCF";
+  if(mf==null&&reit&&lv("rev")&&lv("ffo")!=null){mf=100*lv("ffo")/lv("rev");mfLbl="Margen FFO"}
+  else if(mf==null&&fin){const price=c.price.length?c.price[c.price.length-1][1]:null;
+    if(price&&lv("dps")!=null){mf=100*lv("dps")/price;mfLbl="Rentabilidad dividendo"}
+    else{mf=netm;mfLbl="Margen neto"}}
+  else if(mf==null&&lv("rev")&&lv("cfo")!=null){mf=100*lv("cfo")/lv("rev");mfLbl="Margen CFO"}
+  let growth=cagr(c,"rev",5),growthLbl="Ingresos CAGR 5a";
+  if(growth==null||!fresh(c,"rev")){const g=cagr(c,"net",5);if(g!=null){growth=g;growthLbl="Beneficio CAGR 5a"}}
+  const pe=peSeries(c),per=fresh(c,"eps")&&pe.length?pe[pe.length-1][1]:null;
+  const i=c.dates.length-1,mc=mktcap(c,i);
+  const pb=mc&&lv("equity")>0?mc/lv("equity"):null;
+  const ps=mc&&lv("rev")>0?mc/lv("rev"):null;
+  const eqRatio=lv("equity")!=null&&lv("assets")>0?100*lv("equity")/lv("assets"):null;
+  let cov=lv("interest")&&lv("ebit")!=null?lv("ebit")/lv("interest"):null,covLbl="Cobertura EBIT/intereses";
+  if(cov==null&&lv("interest")&&lv("ebitda")!=null){cov=lv("ebitda")/lv("interest");covLbl="Cobertura EBITDA/intereses"}
+  return{nd,ndLbl,ndKind,roic,roicLbl,roe,ebitm,netm,margin,marginLbl,mf,mfLbl,growth,growthLbl,per,pb,ps,eqRatio,cov,covLbl}}
 function verdicts(c){const m=metricsOf(c);
   const v=(name,val,fmt,cls,txt)=>({name,val,fmt,cls,txt});
+  const ndCls=m.nd==null?"a":m.ndKind==="lev"?(m.nd<8?"g":m.nd<20?"a":"r"):
+    m.ndKind==="pasivos"?(m.nd<50?"g":m.nd<70?"a":"r"):(m.nd<1?"g":m.nd<3?"a":"r");
+  const ndTxt=m.nd==null?"sin datos":m.ndKind==="lev"?(m.nd<8?"apalancamiento bajo para banca":m.nd<20?"apalancamiento típico de banca":"apalancamiento alto"):
+    m.ndKind==="pasivos"?(m.nd<50?"balance sólido":m.nd<70?"balance apalancado":"balance muy apalancado"):
+    (m.nd<0?"caja neta":m.nd<1?"deuda cómoda":m.nd<3?"deuda moderada":"deuda exigente");
   return[
-   v("Deuda neta/EBITDA",m.nd,fmtX,m.nd==null?"a":m.nd<1?"g":m.nd<3?"a":"r",
-     m.nd==null?"sin datos":m.nd<0?"caja neta":m.nd<1?"deuda cómoda":m.nd<3?"deuda moderada":"deuda exigente"),
-   v("ROIC",m.roic,fmtP,m.roic==null?"a":m.roic>15?"g":m.roic>8?"a":"r",
+   v(m.ndLbl,m.nd,m.ndKind==="pasivos"?fmtP:fmtX,ndCls,ndTxt),
+   v(m.roicLbl,m.roic,fmtP,m.roic==null?"a":m.roic>15?"g":m.roic>8?"a":"r",
      m.roic==null?"sin datos":m.roic>15?"rentabilidad alta":m.roic>8?"rentabilidad correcta":"rentabilidad floja"),
    v(m.marginLbl,m.margin,fmtP,m.margin==null?"a":m.margin>20?"g":m.margin>8?"a":"r",
      m.margin==null?"sin datos":m.margin>20?"margen amplio":m.margin>8?"margen medio":"margen estrecho"),
-   v("Margen FCF",m.mf,fmtP,m.mf==null?"a":m.mf>15?"g":m.mf>5?"a":"r",
+   v(m.mfLbl,m.mf,fmtP,m.mf==null?"a":m.mf>15?"g":m.mf>5?"a":"r",
      m.mf==null?"sin datos":m.mf>15?"convierte muy bien en caja":m.mf>5?"convierte en caja":"poca caja libre"),
-   v("Ingresos CAGR 5a",m.growth,fmtP,m.growth==null?"a":m.growth>8?"g":m.growth>0?"a":"r",
-     m.growth==null?"sin histórico suficiente":m.growth>8?"crece con fuerza":m.growth>0?"crece despacio":"ingresos en retroceso")]}
+   v(m.growthLbl,m.growth,fmtP,m.growth==null?"a":m.growth>8?"g":m.growth>0?"a":"r",
+     m.growth==null?"sin histórico suficiente":m.growth>8?"crece con fuerza":m.growth>0?"crece despacio":"en retroceso")]}
 function resumenFrase(){const c=A,pr=c.profile||{},m=metricsOf(c);
   const sector=SECTORES[pr.sector]||pr.sector,industria=INDUSTRIAS[pr.industry]||pr.industry;
   const que=industria?`empresa de ${industria}`:sector?`empresa del sector de ${sector}`:"empresa cotizada";
@@ -754,10 +915,10 @@ function sectorHtml(){const pr=A.profile||{},m=metricsOf(A);
   if(!sec)return `<p class="note">Medianas sectoriales aún no generadas en los datos; se calculan en la actualización diaria desde las empresas del índice. No se estiman.</p>`;
   const row=(n,v,med,f)=>`<div class="irow"><span>${n}</span><b>${v==null?"sin datos":f(v)} <span style="color:var(--dim);font-weight:550">· mediana ${med==null?"—":f(med)}</span></b></div>`;
   return row("PER trailing",m.per,sec.per,fmtX)+
-    row(m.marginLbl,m.margin,m.ebitm!=null?sec.ebit_margin:null,fmtP)+
-    row("ROIC",m.roic,sec.roic,fmtP)+
+    row(m.marginLbl,m.margin,m.ebitm!=null?sec.ebit_margin:sec.net_margin,fmtP)+
+    row(m.roicLbl,m.roic,m.roicLbl==="ROE"?sec.roe:sec.roic,fmtP)+
     `<p class="note">Mediana de ${sec.n} empresas del sector «${esc(SECTORES[pr.sector]||pr.sector)}» en el índice (${SECTORS.updated||""}). Comparar dentro del sector: banca y tecnología no cotizan igual.</p>`}
-function precioObjetivoHtml(){const c=A,eps=last(c.series.eps),price=c.price.length?c.price[c.price.length-1][1]:null;
+function precioObjetivoHtml(){const c=A,eps=lastR(c,"eps"),price=c.price.length?c.price[c.price.length-1][1]:null;
   const finPrice=priceFinAt(c,c.dates[c.dates.length-1]);
   if(!eps||eps<=0||!price)return `<p class="note">Sin EPS positivo en los datos: no se calcula rango orientativo.</p>`;
   const cut=new Date();cut.setFullYear(cut.getFullYear()-10);
@@ -793,7 +954,7 @@ async function checkAlertas(){const banner=$("alertbanner");if(!banner)return;
   const fav=favs(),alerts=LS.get("gv-alerts",{}),msgs=[];
   const today=new Date();today.setHours(0,0,0,0);
   for(const t of fav){let c=CACHE[t];
-    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=await r.json();CACHE[t]=c}}catch(_){}}
+    if(!c){try{const r=await fetch(`data/companies/${t}.json`);if(r.ok){c=derive(await r.json());CACHE[t]=c}}catch(_){}}
     if(!c)continue;
     const price=c.price&&c.price.length?c.price[c.price.length-1][1]:null,al=alerts[t]||{};
     if(price!=null&&al.above!=null&&price>=al.above)msgs.push(`<b>${t}</b> cotiza a ${symOf(c.currency)}${price.toFixed(2)}, por encima de tu nivel ${al.above}.`);
@@ -816,26 +977,26 @@ function insidersHtml(){
   return `<p class="note">Compras/ventas de insiders y grandes instituciones: no constan en la fuente gratuita de esta web (SEC EDGAR de fundamentales, StockAnalysis y precio Yahoo), así que no se muestran ni se estiman. Para EE. UU. constan en los formularios 4 y 13F de la SEC.</p>`}
 
 function header(){
-  const p=A.price[A.price.length-1],p0=A.price.length>1?A.price[A.price.length-2]:null;
+  const p=A.price.length?A.price[A.price.length-1]:null,p0=A.price.length>1?A.price[A.price.length-2]:null;
   const chg=p&&p0&&p0[1]?100*(p[1]/p0[1]-1):null;
   const chgHtml=chg==null?"":`<span class="chg ${chg>=0?"up":"down"}" title="Variación frente al cierre anterior (${p0[0]})">${chg>=0?"▲":"▼"} ${Math.abs(chg).toFixed(2).replace(".",",")}%</span>`;
   $("company").innerHTML=`<span class="name">${esc(A.name)}</span> <span class="tick">${A.ticker}${A.market?" · "+esc(A.market):""}${B?" · vs "+B.ticker:""}</span><span class="price">${symOf(A.currency)}${p?p[1].toFixed(2):"—"}</span>${chgHtml}<span class="pdate">${p?fmtDate(p[0]):""}</span>`;
   $("desc").innerHTML=descripcion();resumenFrase();infoPanel();
   const dm=$("descmore");if(dm)dm.onclick=()=>{const f=$("descfull");f.hidden=!f.hidden;dm.textContent=f.hidden?"Ver más":"Ver menos"};
   const i=A.dates.length-1, s=A.series;
-  const nd=last(s.ebitda)>0&&last(s.debt)!=null?((last(s.debt)||0)-(last(s.cashst)||0))/last(s.ebitda):null;
-  const cov=last(s.interest)&&last(s.ebit)!=null?last(s.ebit)/last(s.interest):null;
-  const mf=last(s.rev)&&last(s.fcf)!=null?100*last(s.fcf)/last(s.rev):null;
-  const roic=last(s.ebit)!=null?100*last(s.ebit)/(((last(s.debt)||0)+(last(s.equity)||0))||1):null;
+  const m=metricsOf(A);
+  const nd=m.nd,cov=m.cov,mf=m.mf,roic=m.roic;
   const sh=s.shares.filter(v=>v!=null), dil=sh.length>20?100*(sh[sh.length-1]/sh[sh.length-21]-1):null;
   const chip=(n,v,f,cls)=>`<span class="chip"><span class="dot ${cls}"></span>${n} <b>${f(v)}</b></span>`;
   $("metrics").innerHTML=
     `<span>Ing. 5a <b>${fmtP(cagr(A,"rev",5))}</b></span><span>Ing. 10a <b>${fmtP(cagr(A,"rev",10))}</b></span>`+
     `<span>Ben. 5a <b>${fmtP(cagr(A,"net",5))}</b></span><span>Ben. 10a <b>${fmtP(cagr(A,"net",10))}</b></span>`+
-    chip("Deuda/EBITDA",nd,fmtX,nd==null?"a":nd<1?"g":nd<3?"a":"r")+
+    chip(m.ndKind==="nd"?"Deuda/EBITDA":m.ndKind==="lev"?"Apalancamiento":"Pasivos/Activos",nd,
+      m.ndKind==="pasivos"?fmtP:fmtX,
+      nd==null?"a":m.ndKind==="lev"?(nd<8?"g":nd<20?"a":"r"):m.ndKind==="pasivos"?(nd<50?"g":nd<70?"a":"r"):(nd<1?"g":nd<3?"a":"r"))+
     chip("Cobertura",cov,fmtX,cov==null?"a":cov>8?"g":cov>3?"a":"r")+
-    chip("Margen FCF",mf,fmtP,mf==null?"a":mf>15?"g":mf>5?"a":"r")+
-    chip("ROIC",roic,fmtP,roic==null?"a":roic>15?"g":roic>8?"a":"r")+
+    chip(m.mfLbl,mf,fmtP,mf==null?"a":mf>15?"g":mf>5?"a":"r")+
+    chip(m.roicLbl,roic,fmtP,roic==null?"a":roic>15?"g":roic>8?"a":"r")+
     chip("Acciones 5a",dil,fmtP,dil==null?"a":dil<0?"g":dil<5?"a":"r");
   const isFav=favs().includes(A.ticker);
   $("fav").textContent=isFav?"★ Favorito":"☆ Favorito";$("fav").classList.toggle("on",isFav);
@@ -847,7 +1008,7 @@ function header(){
 }
 async function load(ticker,slot){
   let c=CACHE[ticker];
-  if(!c){const r=await fetch(`data/companies/${ticker}.json`);if(!r.ok)return;c=await r.json();CACHE[ticker]=c}
+  if(!c){const r=await fetch(`data/companies/${ticker}.json`);if(!r.ok)return;c=derive(await r.json());CACHE[ticker]=c}
   if(slot===2)B=c;else{A=c;if(!B||B.ticker===c.ticker)B=null}
   const rec=[ticker,...recents().filter(t=>t!==ticker)].slice(0,8);LS.set("gv-recents",rec);
   FOCUS=null;SEL=null;header();draw();syncURL();

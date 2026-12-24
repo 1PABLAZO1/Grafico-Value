@@ -44,80 +44,136 @@ EXTRA_US = ['ARM', 'GFS', 'MDB', 'PDD', 'RBLX', 'SPOT', 'SHOP', 'TEAM', 'TTD', '
 
 FALLBACK = """AAPL MSFT NVDA AMZN GOOGL META BRK-B AVGO TSLA JPM LLY V MA UNH XOM COST HD PG JNJ ABBV NFLX CRM ORCL WMT BAC KO PEP MRK CVX ACN CSCO MCD ABT AMD LIN TMUS IBM GE CAT TXN QCOM AMGN HON UNP LOW INTU AMAT BKNG ISRG GS MS BLK SCHW ADP MDT SYK GILD REGN LRCX PANW KLAC SNPS CDNS MAR CTAS ADSK PAYX ORLY ROST FAST EA DD NKE DIS BA MMM INTC F GM T VZ PFE C WFC AXP SBUX UBER ABNB PYPL SQ SHOP MELI FDS SPGI MCO ICE CME NDAQ TGT DG DLTR YUM CMG LULU MAR HLT DAL UAL LUV FDX UPS DE MMM EMR ETN ITW GD LMT RTX NOC BA HON MMM""".split()
 
-CONCEPTS = {  # clave: (tipo, [conceptos us-gaap en orden de preferencia])
- "rev": ("ltm", ["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet","RevenueFromContractWithCustomerIncludingAssessedTax"]),
- "ebit": ("ltm", ["OperatingIncomeLoss"]),
- "net": ("ltm", ["NetIncomeLoss","ProfitLoss"]),
- "cfo": ("ltm", ["NetCashProvidedByUsedInOperatingActivities","NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]),
- "capex": ("ltm", ["PaymentsToAcquirePropertyPlantAndEquipment","PaymentsToAcquireProductiveAssets"]),
+CONCEPTS = {  # clave: (tipo, [conceptos us-gaap/ifrs-full en orden de preferencia])
+ # Banca/seguros: ingresos netos (RevenuesNetOfInterestExpense) en vez de
+ # ingresos brutos; utilities reguladas con su concepto propio. Extranjeras
+ # 20-F: conceptos IFRS y moneda de cuentas distinta del USD.
+ "rev": ("ltm", ["RevenueFromContractWithCustomerExcludingAssessedTax","RevenuesNetOfInterestExpense",
+                 "RegulatedAndUnregulatedOperatingRevenue","Revenues","SalesRevenueNet",
+                 "RevenueFromContractWithCustomerIncludingAssessedTax","Revenue"]),
+ "ebit": ("ltm", ["OperatingIncomeLoss","ProfitLossFromOperatingActivities"]),
+ "net": ("ltm", ["NetIncomeLoss","NetIncomeLossAvailableToCommonStockholdersBasic","ProfitLoss"]),
+ "cfo": ("ltm", ["NetCashProvidedByUsedInOperatingActivities","NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+                 "CashFlowsFromUsedInOperatingActivities"]),
+ "capex": ("ltm", ["PaymentsToAcquirePropertyPlantAndEquipment","PaymentsToAcquireProductiveAssets",
+                   "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+                   "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"]),
  "acq": ("ltm", ["PaymentsToAcquireBusinessesNetOfCashAcquired","PaymentsToAcquireBusinessesGross"]),
- "repurchase": ("ltm", ["PaymentsForRepurchaseOfCommonStock"]),
- "divs": ("ltm", ["PaymentsOfDividendsCommonStock","PaymentsOfDividends"]),
- "sbc": ("ltm", ["ShareBasedCompensation","AllocatedShareBasedCompensationExpense"]),
+ "repurchase": ("ltm", ["PaymentsForRepurchaseOfCommonStock","PaymentsForRepurchaseOfEquity"]),
+ "divs": ("ltm", ["PaymentsOfDividendsCommonStock","PaymentsOfDividends",
+                  "DividendsPaidClassifiedAsFinancingActivities"]),
+ "sbc": ("ltm", ["ShareBasedCompensation","AllocatedShareBasedCompensationExpense",
+                 "ExpenseFromSharebasedPaymentTransactionsInWhichGoodsOrServicesReceivedDidNotQualifyForRecognitionAsAssets"]),
  "interest": ("ltm", ["InterestExpense","InterestExpenseDebt","InterestAndDebtExpense","InterestExpenseNonoperating"]),
- "da": ("ltm", ["DepreciationDepletionAndAmortization","DepreciationAmortizationAndAccretionNet","DepreciationAmortizationAndOther","DepreciationAndAmortization","Depreciation"]),
- "eps": ("ltm", ["EarningsPerShareDiluted"]),
- "dps": ("ltm", ["CommonStockDividendsPerShareDeclared","CommonStockDividendsPerShareCashPaid"]),
+ "da": ("ltm", ["DepreciationDepletionAndAmortization","DepreciationAmortizationAndAccretionNet",
+                "DepreciationAmortizationAndOther","DepreciationAndAmortization","Depreciation",
+                "DepreciationAndAmortisationExpense"]),
+ "eps": ("ltm", ["EarningsPerShareDiluted","EarningsPerShareBasic",
+                 "DilutedEarningsLossPerShare","BasicEarningsLossPerShare"]),
+ "dps": ("ltm", ["CommonStockDividendsPerShareCashPaid","CommonStockDividendsPerShareDeclared"]),
  "assets": ("inst", ["Assets"]), "liab": ("inst", ["Liabilities"]),
- "equity": ("inst", ["StockholdersEquity","StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]),
- "cash": ("inst", ["CashAndCashEquivalentsAtCarryingValue"]),
+ "equity": ("inst", ["StockholdersEquity","StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                     "EquityAttributableToOwnersOfParent","Equity"]),
+ "cash": ("inst", ["CashAndCashEquivalentsAtCarryingValue",
+                   "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents","CashAndCashEquivalents"]),
  "stinv": ("inst", ["ShortTermInvestments","AvailableForSaleSecuritiesCurrent"]),
- "ca": ("inst", ["AssetsCurrent"]), "cl": ("inst", ["LiabilitiesCurrent"]),
- "debt_nc": ("inst", ["LongTermDebtNoncurrent"]), "debt_c": ("inst", ["LongTermDebtCurrent","DebtCurrent"]),
- "lease_nc": ("inst", ["OperatingLeaseLiabilityNoncurrent"]), "lease_c": ("inst", ["OperatingLeaseLiabilityCurrent"]),
- "shares": ("inst", ["EntityCommonStockSharesOutstanding","CommonStockSharesOutstanding"]),
+ "ca": ("inst", ["AssetsCurrent","CurrentAssets"]), "cl": ("inst", ["LiabilitiesCurrent","CurrentLiabilities"]),
+ "debt_nc": ("inst", ["LongTermDebtNoncurrent","DebtNoncurrent","NoncurrentBorrowings"]),
+ "debt_total": ("inst", ["LongTermDebt","LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+                         "DebtLongtermAndShorttermCombinedAmount","Borrowings"]),
+ "debt_c": ("inst", ["LongTermDebtCurrent","DebtCurrent",
+                     "LongTermDebtAndCapitalLeaseObligationsCurrent","CurrentBorrowings"]),
+ "lease_nc": ("inst", ["OperatingLeaseLiabilityNoncurrent","NoncurrentLeaseLiabilities"]),
+ "lease_c": ("inst", ["OperatingLeaseLiabilityCurrent","CurrentLeaseLiabilities"]),
+ "shares": ("inst", ["EntityCommonStockSharesOutstanding","CommonStockSharesOutstanding",
+                     "WeightedAverageNumberOfDilutedSharesOutstanding",
+                     "WeightedAverageNumberOfSharesOutstandingBasic"]),
 }
 
 def parse(d): return datetime.strptime(d, "%Y-%m-%d").date()
 
-def series_from_facts(facts, concepts, kind, return_quarters=False):
-    rows_all=[]
-    for tax in ("us-gaap","dei"):
-        for concept in concepts:
-            node=facts.get(tax,{}).get(concept)
-            if not node: continue
-            for u in ("USD","shares","USD/shares"):
-                if u in node.get("units",{}): rows_all += node["units"][u]; break
-    if not rows_all: return ({}, {}) if return_quarters else {}
+def _series_one(rows_all, kind):
+    """Serie {fecha: valor} desde filas de un solo concepto/unidad."""
+    if not rows_all: return {}, {}
     if kind=="inst":
         best={}
         for r in rows_all:
             if r.get("form") not in ("10-Q","10-K","20-F","40-F"): continue
             e=r["end"]
             if e not in best or r.get("filed","")>best[e].get("filed",""): best[e]=r
-        out={e:r["val"] for e,r in best.items()}
-        return (out, {}) if return_quarters else out
+        return {e:r["val"] for e,r in best.items()}, {}
     # Flujo: los estados de caja vienen acumulados YTD; derivar trimestre restando
     # el acumulado anterior con el mismo inicio de ejercicio. P&L viene trimestral.
+    # Extranjeras 20-F: solo anual; el punto anual ya es el LTM.
     by_start={}
     for r in rows_all:
         if "start" not in r or r.get("form") not in ("10-Q","10-K","20-F","40-F"): continue
         dur=(parse(r["end"])-parse(r["start"])).days
         if dur<55 or dur>400: continue
         by_start.setdefault(r["start"],{})[r["end"]]=max(by_start.get(r["start"],{}).get(r["end"],r),r,key=lambda x:x.get("filed",""))
-    quarters={}
+    quarters={}; annual_out={}
     for start,ends in by_start.items():
         prev_end,prev_val=None,0
         for end in sorted(ends):
             r=ends[end]; dur=(parse(end)-parse(start)).days
-            if dur<=125:
+            annual=dur>300
+            if annual:
+                # El anual ya es LTM; y el 4º trimestre sale restando el YTD
+                # previo, para que el LTM trimestral siguiente no se rompa.
+                annual_out[end]=r["val"]
+                q=r["val"]-prev_val if prev_end and (parse(end)-parse(prev_end)).days<=125 else None
+            elif dur<=125:
                 q=r["val"]
             elif prev_end and (parse(end)-parse(prev_end)).days<=125:
                 q=r["val"]-prev_val
             else:
                 q=None
             if q is not None:
-                if end not in quarters or r.get("filed","")>quarters[end][1]: quarters[end]=(q,r.get("filed",""))
+                if end not in quarters or r.get("filed","")>quarters[end][1]:
+                    quarters[end]=(q,r.get("filed",""))
             prev_end,prev_val=end,r["val"]
-    ends=sorted(quarters); out={}
+    ends=sorted(quarters); out=dict(annual_out)
     for i in range(3,len(ends)):
         w=ends[i-3:i+1]
         if (parse(w[-1])-parse(w[0])).days<=400:
-            out[w[-1]]=sum(quarters[e][0] for e in w)
-    if return_quarters:
-        # Trimestre suelto + fecha de presentación (filed) del 10-Q/10-K.
-        return out, {e:{"val":quarters[e][0],"filed":quarters[e][1]} for e in ends}
-    return out
+            out[w[-1]]=sum(quarters[x][0] for x in w)
+    return out, {e:{"val":quarters[e][0],"filed":quarters[e][1]} for e in ends}
+
+def series_from_facts(facts, concepts, kind, return_quarters=False):
+    """Mejor concepto disponible: el preferido cuyo último dato no esté
+    obsoleto frente al concepto más reciente (las empresas cambian de
+    concepto: banca, REIT, extranjeras; mezclarlos corrompe la serie)."""
+    cands=[]
+    for concept in concepts:
+        for tax in ("us-gaap","dei","ifrs-full"):
+            node=facts.get(tax,{}).get(concept)
+            if not node: continue
+            units=node.get("units",{})
+            # USD primero; si no, la moneda de cuentas que haya (CNY, EUR…).
+            ordered=sorted(units, key=lambda u:(u not in ("USD","shares","USD/shares"), u))
+            for u in ordered:
+                out,quarters=_series_one(units[u], kind)
+                if out: cands.append((out,quarters)); break
+            break
+    if not cands: return ({}, {}) if return_quarters else {}
+    latest=max(max(out) for out,_ in cands)
+    for out,quarters in cands:
+        if (parse(latest)-parse(max(out))).days<=400 and len(out)>=2:
+            return (out,quarters) if return_quarters else out
+    out,quarters=max(cands,key=lambda c:(max(c[0]),len(c[0])))
+    return (out,quarters) if return_quarters else out
+
+def detect_fin_currency(facts):
+    """Moneda de cuentas: la de los ingresos si no es USD (20-F)."""
+    for concept in CONCEPTS["rev"][1]:
+        for tax in ("us-gaap","ifrs-full"):
+            node=facts.get(tax,{}).get(concept)
+            if node and node.get("units"):
+                if "USD" in node["units"]: return "USD"
+                for u in node["units"]:
+                    if len(u)==3 and u.isalpha(): return u
+    return "USD"
+
 
 _yahoo = {"opener": None, "crumb": None}
 import threading as _threading
@@ -162,6 +218,7 @@ def _yahoo_profile_locked(ticker):
                "employees": a.get("fullTimeEmployees"), "website": a.get("website") or "",
                "country": a.get("country") or "", "description_en": (a.get("longBusinessSummary") or "").strip(),
                "forward_eps": raw("defaultKeyStatistics", "forwardEps"),
+            "shares_outstanding": raw("defaultKeyStatistics", "sharesOutstanding"),
                "source": "Yahoo Finance"}
         return {k: v for k, v in out.items() if v not in ("", None)}
     except Exception as e:
@@ -182,7 +239,7 @@ def sec_profile(cik):
 
 def price_series_full(ticker):
     """Precio semanal Yahoo + moneda y nombre de la cotización."""
-    sym = ticker.replace("-", ".") if ticker in ("BRK-B","BF-B") else ticker
+    sym = ticker  # Yahoo usa BRK-B / BF-B con guion
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=25y&interval=1wk"
     try:
         j = json.loads(get(url, sec=False))
@@ -879,8 +936,8 @@ def build_european(eu):
                  "segmentos" + (", " + ", ".join(missing) if missing else "") +
                  ". Esos paneles/series van como «sin datos»; no se estiman.")
     if not ebit:
-        notes.append("Sin EBIT comparable en la fuente (típico en banca): el P&L muestra solo "
-                     "ingresos y el beneficio neto está en Cash Flow y en la Tabla.")
+        notes.append("Sin EBIT comparable en la fuente (típico en banca y seguros): el P&L "
+                     "muestra ingresos y beneficio neto, y el margen es el neto.")
     notes.append("Las marcas de resultados van en el fin del periodo: la fuente europea no trae "
                  "la fecha de presentación.")
     if forward_pe:
@@ -941,7 +998,7 @@ def _last_val(arr):
     return None
 
 def write_sector_medians(payloads):
-    """Medianas por sector (PER, margen EBIT, ROIC) desde las empresas del
+    """Medianas por sector (PER, margen EBIT/neto, ROIC/ROE) desde las empresas del
     índice generadas en esta pasada; data/sectors.json para la comparación
     sectorial de la web. Solo con muestra suficiente; nada estimado."""
     import statistics
@@ -950,24 +1007,29 @@ def write_sector_medians(payloads):
         sector = (c.get("profile") or {}).get("sector")
         if not sector: continue
         s = c.get("series") or {}
-        rev, ebit, debt, equity, eps = (_last_val(s.get(k)) for k in
-                                        ("rev", "ebit", "debt", "equity", "eps"))
+        rev, ebit, debt, equity, eps, net = (_last_val(s.get(k)) for k in
+                                        ("rev", "ebit", "debt", "equity", "eps", "net"))
         price_fin = c.get("price_fin") or c.get("price") or []
         price = price_fin[-1][1] if price_fin else None
         per = price / eps if price and eps and eps > 0 and price / eps <= 150 else None
         margin = 100 * ebit / rev if rev and ebit is not None else None
         roic = (100 * ebit / ((debt or 0) + (equity or 0))
                 if ebit is not None and ((debt or 0) + (equity or 0)) else None)
-        d = by.setdefault(sector, {"per": [], "ebit_margin": [], "roic": [], "n": 0})
+        # Equivalentes para banca/seguros sin EBIT: margen neto y ROE.
+        net_margin = 100 * net / rev if rev and net is not None else None
+        roe = 100 * net / equity if net is not None and equity and equity > 0 else None
+        d = by.setdefault(sector, {"per": [], "ebit_margin": [], "roic": [],
+                                   "net_margin": [], "roe": [], "n": 0})
         d["n"] += 1
-        for k, v in (("per", per), ("ebit_margin", margin), ("roic", roic)):
+        for k, v in (("per", per), ("ebit_margin", margin), ("roic", roic),
+                     ("net_margin", net_margin), ("roe", roe)):
             if v is not None: d[k].append(v)
     sectors = {}
     for sector, d in by.items():
         if d["n"] < 5: continue
         sectors[sector] = {"n": d["n"],
             **{k: (round(statistics.median(d[k]), 2) if len(d[k]) >= 5 else None)
-               for k in ("per", "ebit_margin", "roic")}}
+               for k in ("per", "ebit_margin", "roic", "net_margin", "roe")}}
     if sectors:
         (DATA / "sectors.json").write_text(json.dumps(
             {"updated": date.today().isoformat(), "sectors": sectors},
@@ -1021,6 +1083,14 @@ def main():
         except Exception as e:
             print(f"[{i+1}/{len(tickers)}] {t}: SEC falló {e}"); continue
         series = {k: series_from_facts(facts, cs, kind) for k, (kind, cs) in CONCEPTS.items()}
+        def _lv(d): return d[max(d)] if d else None
+        if _lv(series.get("rev") or {}) is not None and _lv(series.get("net") or {}) is not None \
+           and _lv(series["rev"]) < _lv(series["net"]):
+            # Ingresos parciales (p. ej. solo contratos en un REIT): buscar el total.
+            for concept in CONCEPTS["rev"][1]:
+                alt = series_from_facts(facts, [concept], "ltm")
+                if _lv(alt) is not None and _lv(alt) >= _lv(series["net"]):
+                    series["rev"] = alt; break
         # Marcas de resultados: ingresos/EPS del trimestre y fecha filed SEC.
         _, rev_q = series_from_facts(facts, CONCEPTS["rev"][1], "ltm", return_quarters=True)
         _, eps_q = series_from_facts(facts, CONCEPTS["eps"][1], "ltm", return_quarters=True)
@@ -1039,7 +1109,14 @@ def main():
         def col(k): return cols.get(k, [None]*len(dates))
         debt, cashst, fcf, wc, netwc, ebitda = [], [], [], [], [], []
         for j in range(len(dates)):
-            dn = sum(v for v in (col("debt_nc")[j], col("debt_c")[j], col("lease_nc")[j], col("lease_c")[j]) if v is not None)
+            parts = [v for v in (col("debt_nc")[j], col("debt_c")[j]) if v is not None]
+            leases = sum(v for v in (col("lease_nc")[j], col("lease_c")[j]) if v is not None)
+            if parts:
+                dn = sum(parts) + leases
+            elif col("debt_total")[j] is not None:
+                dn = col("debt_total")[j] + leases
+            else:
+                dn = leases
             debt.append(dn or None)
             cs = sum(v for v in (col("cash")[j], col("stinv")[j]) if v is not None)
             cashst.append(cs or None)
@@ -1049,6 +1126,36 @@ def main():
                          if col("ca")[j] is not None and col("cl")[j] is not None else None)
             ebitda.append(col("ebit")[j] + col("da")[j] if col("ebit")[j] is not None and col("da")[j] is not None else None)
         cols.update(debt=debt, cashst=cashst, fcf=fcf, wc=wc, netwc=netwc, ebitda=ebitda)
+        # Pasivos por identidad contable si el concepto no consta.
+        if not any(v is not None for v in cols.get("liab", [])):
+            cols["liab"] = [col("assets")[j] - col("equity")[j]
+                            if col("assets")[j] is not None and col("equity")[j] is not None
+                            else None for j in range(len(dates))]
+        # Reorganizaciones (nuevo CIK) y cambios de concepto: si la serie
+        # nueva viene vacía u obsoleta y la anterior tenía datos, se conserva
+        # la anterior en vez de vaciar la empresa.
+        try:
+            prev = json.loads((DATA / "companies" / f"{t}.json").read_text())
+        except Exception:
+            prev = None
+        if prev and prev.get("dates"):
+            pdates, pseries = prev["dates"], prev.get("series") or {}
+            def _last_date(ds, vs):
+                ds2 = [d for d, v in zip(ds, vs or []) if v is not None]
+                return ds2[-1] if ds2 else None
+            for k in list(cols):
+                new_last = _last_date(dates, cols[k])
+                old_last = _last_date(pdates, pseries.get(k))
+                if old_last and (not new_last or
+                                 (parse(old_last) - parse(new_last)).days > 0):
+                    by_date = dict(zip(dates, cols[k]))
+                    for d, v in zip(pdates, pseries.get(k) or []):
+                        if v is not None and by_date.get(d) is None:
+                            by_date[d] = v
+                    dates = sorted(by_date)
+                    for k2 in cols:
+                        m = dict(zip(dates, cols[k2])) if k2 != k else by_date
+                        cols[k2] = [m.get(d) for d in dates]
         profile = yahoo_profile(t) or sec_profile(cik)
         if not profile:  # reutiliza el perfil anterior si hoy fallan las fuentes
             try:
@@ -1063,11 +1170,39 @@ def main():
                     (DATA / "companies" / f"{t}.json").read_text()).get("next_earnings")
             except Exception:
                 next_earnings = None
+        fin_cur = detect_fin_currency(facts)
+        price = price_series(t)
+        price_fin, notes = price, []
+        if fin_cur != "USD" and price:
+            fx = fx_series("USD", fin_cur)
+            converted = []
+            for d, v in price:
+                rate = None
+                for fd, fv in fx:
+                    if fd <= d: rate = fv
+                    else: break
+                if rate: converted.append([d, round(v * rate, 4)])
+            if converted:
+                price_fin = converted
+                notes.append(f"Cotiza en USD y presenta cuentas en {fin_cur}: el PER y la "
+                             "valoración convierten el precio con el tipo de cambio "
+                             "histórico de Yahoo Finance.")
+            else:
+                price_fin = []
+                notes.append(f"Cotiza en USD y presenta cuentas en {fin_cur}, pero no se "
+                             "pudo obtener el tipo de cambio histórico: PER y valoración "
+                             "van sin datos.")
+        if not any(v is not None for v in cols.get("rev", [])) or \
+           not any(v is not None for v in cols.get("net", [])):
+            notes.append("Fundamentales incompletos en SEC EDGAR para esta empresa "
+                         "(reorganización societaria o presentación extranjera): se "
+                         "muestra lo que consta, sin estimar lo que falta.")
         payload = {"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",
-                   "currency": "USD", "fin_currency": "USD", "periods_per_year": 4,
+                   "currency": "USD", "fin_currency": fin_cur, "periods_per_year": 4,
                    "profile": profile, "dates": dates, "series": cols,
-                   "earnings": earnings, "next_earnings": next_earnings,
-                   "price": price_series(t), "updated": date.today().isoformat()}
+                   "earnings": earnings, "next_earnings": next_earnings, "notes": notes,
+                   "price": price, "price_fin": price_fin,
+                   "updated": date.today().isoformat()}
         (DATA / "companies" / f"{t}.json").write_text(json.dumps(payload, separators=(",", ":")))
         index.append({"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",
                       "currency": "USD"}); ok += 1; us_payloads.append(payload)

@@ -19,3 +19,13 @@ informe PDF imprimible y modo presentación compartible. En Europa el histórico
 ellas) y los huecos van marcados «sin datos», nunca estimados. El PER es
 trailing, no NTM; el forward es aproximación sin consenso salvo donde se
 indica consenso de analistas.
+
+Equivalentes por tipo de empresa: donde una métrica no es comparable se
+muestra la real que sí consta, etiquetada — banca y seguros sin EBIT ni
+EBITDA: ingresos netos, beneficio neto, margen neto, ROE, apalancamiento
+pasivos/patrimonio y valoración por PER y precio/valor en libros; REIT:
+FFO aproximado (beneficio neto + depreciación y amortización; el AFFO no
+se muestra porque el CAPEX de mantenimiento no consta en la fuente);
+pasivos por identidad contable (activos − patrimonio) y deuda desde sus
+componentes cuando la fuente no da el total. Las series obsoletas no se
+presentan como vigentes. Sin equivalente real, «sin datos» explicado.
