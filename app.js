@@ -34,6 +34,10 @@ function ev(c,i){const m=mktcap(c,i);return m==null?null:m+(c.series.debt[i]||0)
 function peSeries(c){return zip(c,null,(cc,i)=>{const p=priceFinAt(cc,cc.dates[i]),e=cc.series.eps[i];return p&&e>0&&p/e<=150?p/e:null})}
 function stats(pts){const vs=pts.map(p=>p[1]).sort((a,b)=>a-b);if(!vs.length)return{};return{min:vs[0],max:vs[vs.length-1],med:vs[Math.floor(vs.length/2)]}}
 function S(name,pts,fmt,area,log,dash,axis,col,bar){return{name,pts,fmt:fmt||fmtB,area:!!area,log:!!log,dash:!!dash,axis:axis||"L",col:col||null,bar:!!bar}}
+const hasSeries=(c,k)=>(c.series[k]||[]).some(v=>v!=null);
+// Aseguradoras y bancos no reportan EBIT comparable: su margen es el neto.
+const marginKey=c=>hasSeries(c,"ebit")?"ebit":"net";
+const marginLabel=c=>marginKey(c)==="ebit"?"Margen EBIT":"Margen neto";
 function ddSeries(c,tag){let peak=0;const pts=inRange(c.price).map(p=>{peak=Math.max(peak,p[1]);return[p[0],100*(p[1]/peak-1)]});
   const s=S("Drawdown %"+(tag||""),pts,fmtP,false,false,false,"R","#e74c3c");s.hidden=true;s.ddband=true;return s}
 
@@ -81,7 +85,13 @@ function buildPanels(){
     }else{const series=[S("Precio",A.price,priceFmt(A),false,true,false,"L",inkCol())];
       if(showDD())series.push(ddSeries(A,""));
       add("Precio (log) + drawdown integrado",series);}
-  }else if(TAB==="P&L"){add("P&L",comps.flatMap(c=>[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true,false,false,"L",null,true),S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true,false,false,"L",null,true)]));
+  }else if(TAB==="P&L"){add("P&L",comps.flatMap(c=>{
+      const out=[S("Revenues (LTM)"+tag(c),zip(c,"rev"),fmtCur(c),true,false,false,"L",null,true)];
+      if(hasSeries(c,"ebit"))out.push(S("EBIT (LTM)"+tag(c),zip(c,"ebit"),fmtCur(c),true,false,false,"L",null,true));
+      // Beneficio neto siempre: en aseguradoras/bancos (sin EBIT) es la
+      // línea de beneficio que sustituye al EBIT, sin hueco vacío.
+      out.push(S("Beneficio neto (LTM)"+tag(c),zip(c,"net"),fmtCur(c),true,false,false,"L","#f59e0b",true));
+      return out}));
   }else if(TAB==="PER"){const series=[];comps.forEach((c,ci)=>{const pe=peSeries(c),st=stats(inRange(pe));
       series.push(S("Precio"+tag(c),c.price,priceFmt(c),false,true,false,"L",ci?"#7ea6d8":inkCol()));
       series.push(S("P/E trailing"+tag(c),pe,fmtX,false,false,false,"R",ci?"#f7c948":"#f59e0b"));
@@ -122,7 +132,10 @@ function buildPanels(){
       S("ROIC (LTM)"+tag(c),ratio(c,"ebit",(cc,i)=>(cc.series.debt[i]||0)+(cc.series.equity[i]||0),100),fmtP),
       S("ROE (LTM)"+tag(c),ratio(c,"net","equity",100),fmtP),S("ROA (LTM)"+tag(c),ratio(c,"net","assets",100),fmtP)]));
   }else if(TAB==="Acciones en circulación"){add("Acciones",comps.map(c=>S("Acciones en circulación"+tag(c),zip(c,"shares"),v=>(v/1e6).toFixed(0)+" M")));
-  }else if(TAB==="Margen EBIT"){add("Margen EBIT",comps.map(c=>S("Margen EBIT % (LTM)"+tag(c),ratio(c,"ebit","rev",100),fmtP,true)));
+  }else if(TAB==="Margen EBIT"){
+    const anyNet=comps.some(c=>marginKey(c)==="net");
+    add(comps.length===1?(anyNet?"Margen neto (sin EBIT comparable)":"Margen EBIT"):"Margen EBIT / neto",
+      comps.map(c=>S(marginLabel(c)+" % (LTM)"+tag(c),ratio(c,marginKey(c),"rev",100),fmtP,true)));
   }else if(TAB==="Valoración"){
     const mult=(c,fn)=>zip(c,null,(cc,i)=>{const v=fn(cc,i);return v!=null&&v>0&&v<=120?v:null});
     const defs=[["EV/EBITDA",c=>mult(c,(cc,i)=>{const e=ev(cc,i);return e&&cc.series.ebitda[i]>0?e/cc.series.ebitda[i]:null})],
@@ -546,9 +559,10 @@ function tableRows(){
   const years={};A.dates.forEach((d,i)=>{const y=d.slice(0,4);if(!years[y]||A.series.rev[i]!=null)years[y]=i});
   const ys=Object.keys(years).sort().slice(-10);
   const defs=[["Ingresos","rev"],["EBIT","ebit"],["Beneficio neto","net"],["CFO","cfo"],["FCF","fcf"],
-    ["CAPEX","capex"],["Margen EBIT %",null],["EPS","eps"],["Dividendo/acción","dps"],["Acciones","shares"]];
+    ["CAPEX","capex"],[marginLabel(A)+" %",null],["EPS","eps"],["Dividendo/acción","dps"],["Acciones","shares"]];
+  const mk=marginKey(A);
   const rows=defs.map(([n,k])=>[n,...ys.map(y=>{const i=years[y];
-    return k?A.series[k][i]:(A.series.rev[i]&&A.series.ebit[i]!=null?100*A.series.ebit[i]/A.series.rev[i]:null)})]);
+    return k?A.series[k][i]:(A.series.rev[i]&&A.series[mk][i]!=null?100*A.series[mk][i]/A.series.rev[i]:null)})]);
   return{ys,rows};
 }
 function growthRows(){
@@ -700,10 +714,12 @@ function metricsOf(c){const s=c.series,lv=k=>last(s[k]);
   const nd=lv("ebitda")>0&&lv("debt")!=null?((lv("debt")||0)-(lv("cashst")||0))/lv("ebitda"):null;
   const roic=lv("ebit")!=null&&((lv("debt")||0)+(lv("equity")||0))?100*lv("ebit")/((lv("debt")||0)+(lv("equity")||0)):null;
   const ebitm=lv("rev")&&lv("ebit")!=null?100*lv("ebit")/lv("rev"):null;
+  const netm=lv("rev")&&lv("net")!=null?100*lv("net")/lv("rev"):null;
+  const margin=ebitm!=null?ebitm:netm,marginLbl=ebitm!=null?"Margen EBIT":"Margen neto";
   const mf=lv("rev")&&lv("fcf")!=null?100*lv("fcf")/lv("rev"):null;
   const growth=cagr(c,"rev",5);
   const pe=peSeries(c),per=pe.length?pe[pe.length-1][1]:null;
-  return{nd,roic,ebitm,mf,growth,per}}
+  return{nd,roic,ebitm,netm,margin,marginLbl,mf,growth,per}}
 function verdicts(c){const m=metricsOf(c);
   const v=(name,val,fmt,cls,txt)=>({name,val,fmt,cls,txt});
   return[
@@ -711,8 +727,8 @@ function verdicts(c){const m=metricsOf(c);
      m.nd==null?"sin datos":m.nd<0?"caja neta":m.nd<1?"deuda cómoda":m.nd<3?"deuda moderada":"deuda exigente"),
    v("ROIC",m.roic,fmtP,m.roic==null?"a":m.roic>15?"g":m.roic>8?"a":"r",
      m.roic==null?"sin datos":m.roic>15?"rentabilidad alta":m.roic>8?"rentabilidad correcta":"rentabilidad floja"),
-   v("Margen EBIT",m.ebitm,fmtP,m.ebitm==null?"a":m.ebitm>20?"g":m.ebitm>8?"a":"r",
-     m.ebitm==null?"sin EBIT comparable":m.ebitm>20?"margen amplio":m.ebitm>8?"margen medio":"margen estrecho"),
+   v(m.marginLbl,m.margin,fmtP,m.margin==null?"a":m.margin>20?"g":m.margin>8?"a":"r",
+     m.margin==null?"sin datos":m.margin>20?"margen amplio":m.margin>8?"margen medio":"margen estrecho"),
    v("Margen FCF",m.mf,fmtP,m.mf==null?"a":m.mf>15?"g":m.mf>5?"a":"r",
      m.mf==null?"sin datos":m.mf>15?"convierte muy bien en caja":m.mf>5?"convierte en caja":"poca caja libre"),
    v("Ingresos CAGR 5a",m.growth,fmtP,m.growth==null?"a":m.growth>8?"g":m.growth>0?"a":"r",
@@ -723,7 +739,7 @@ function resumenFrase(){const c=A,pr=c.profile||{},m=metricsOf(c);
   const vs=verdicts(c).filter(x=>x.val!=null);
   const fuerte=vs.find(x=>x.cls==="g"),debil=vs.find(x=>x.cls==="r")||vs.find(x=>x.cls==="a");
   let txt=`<b>${esc(c.name)}</b> es una ${esc(que)}`;
-  if(m.ebitm!=null)txt+=` con margen EBIT del ${fmtP(m.ebitm).replace(".",",")}`;
+  if(m.margin!=null)txt+=` con ${m.marginLbl.toLowerCase()} del ${fmtP(m.margin).replace(".",",")}`;
   if(m.growth!=null)txt+=` e ingresos creciendo al ${fmtP(m.growth).replace(".",",")} anual (5 años)`;
   txt+=".";
   if(fuerte)txt+=` Punto fuerte: ${fuerte.name.toLowerCase()} (${fuerte.fmt(fuerte.val).replace(".",",")}, ${fuerte.txt}).`;
@@ -737,7 +753,8 @@ function sectorHtml(){const pr=A.profile||{},m=metricsOf(A);
   const sec=SECTORS&&SECTORS.sectors?SECTORS.sectors[pr.sector]:null;
   if(!sec)return `<p class="note">Medianas sectoriales aún no generadas en los datos; se calculan en la actualización diaria desde las empresas del índice. No se estiman.</p>`;
   const row=(n,v,med,f)=>`<div class="irow"><span>${n}</span><b>${v==null?"sin datos":f(v)} <span style="color:var(--dim);font-weight:550">· mediana ${med==null?"—":f(med)}</span></b></div>`;
-  return row("PER trailing",m.per,sec.per,fmtX)+row("Margen EBIT",m.ebitm,sec.ebit_margin,fmtP)+
+  return row("PER trailing",m.per,sec.per,fmtX)+
+    row(m.marginLbl,m.margin,m.ebitm!=null?sec.ebit_margin:null,fmtP)+
     row("ROIC",m.roic,sec.roic,fmtP)+
     `<p class="note">Mediana de ${sec.n} empresas del sector «${esc(SECTORES[pr.sector]||pr.sector)}» en el índice (${SECTORS.updated||""}). Comparar dentro del sector: banca y tecnología no cotizan igual.</p>`}
 function precioObjetivoHtml(){const c=A,eps=last(c.series.eps),price=c.price.length?c.price[c.price.length-1][1]:null;
