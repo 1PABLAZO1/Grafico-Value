@@ -132,6 +132,11 @@ main{flex:1;min-width:0;padding:8px 12px 12px;display:flex;flex-direction:row;ga
 .leg.focus{outline:1px solid var(--acc);color:var(--txt);background:var(--panel3)}
 .leg.dim{opacity:.32}
 #legend .tbtn{padding:3px 9px;font-size:11.5px}
+.charttype{display:inline-flex;align-items:center;gap:2px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:2px;max-width:100%}
+.charttype>span{color:var(--dim);font-size:9.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:0 5px 0 7px;white-space:nowrap}
+.charttype .tbtn{border:0;background:transparent;color:var(--mut);padding:3px 8px;border-radius:5px}
+.charttype .tbtn:hover{color:var(--txt);background:var(--panel3)}
+.charttype .tbtn.on{background:var(--acc);color:#fff;box-shadow:0 1px 4px rgba(47,124,246,.45)}
 canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair;border-radius:4px}
 #perinfo .perchips{display:flex;gap:16px;flex-wrap:wrap;padding:2px 2px;color:var(--mut);font-size:11.5px;font-variant-numeric:tabular-nums}
 #perinfo .perchips b{color:var(--txt);font-weight:750}
@@ -198,6 +203,9 @@ td:first-child{color:var(--mut);font-weight:600}
  #notes .notehead{display:none}
  .tip-value{font-size:13px}.tip-rows.wide{grid-template-columns:1fr}
  #metrics{gap:12px}
+ .charttype{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+ .charttype::-webkit-scrollbar{display:none}
+ .charttype .tbtn{flex:none}
 }
 
 /* ===== Resumen, semáforo, alertas, presentación, impresión ===== */
@@ -218,12 +226,13 @@ td:first-child{color:var(--mut);font-weight:600}
 .alertform button:hover{border-color:var(--acc)}
 body.presentacion #sidebar,body.presentacion .search,body.presentacion #notes,body.presentacion #coverage,body.presentacion #fav,body.presentacion #linkbtn,body.presentacion #csvbtn,body.presentacion #theme,body.presentacion #png,body.presentacion #pdfbtn{display:none}
 body.presentacion #info{display:none}
+body.presentacion .charttype{display:none}
 body.presentacion main{padding:14px 18px}
 #exitpresent{display:none}
 body.presentacion #exitpresent{display:inline-block}
 @media print{
  body{background:#fff;color:#111}
- #topbar .search,#topbar .tbtn,#sidebar,#subbar .ranges,#coverage,#legend .tbtn,#alertbanner{display:none!important}
+ #topbar .search,#topbar .tbtn,#sidebar,#subbar .ranges,#coverage,#legend .tbtn,#legend .charttype,#alertbanner{display:none!important}
  #topbar,#subbar{position:static;border-bottom:1px solid #ccc;background:#fff}
  #layout{display:block}main{display:block;padding:10px}
  #info{width:100%;max-height:none;position:static;border:1px solid #ccc;margin-top:10px;background:#fff}
@@ -251,7 +260,7 @@ body.presentacion #exitpresent{display:inline-block}
 <div id="subbar"><nav class="ranges" id="ranges" aria-label="Rango temporal"></nav><div id="metrics"></div></div>
 <div id="layout">
 <aside id="sidebar"><h2>PLANTILLAS</h2><nav id="tabs" aria-label="Plantillas de análisis"></nav>
-<p id="sources"><b>Fuentes.</b> EE. UU.: SEC EDGAR. Europa (IBEX 35, FTSE 100, CAC 40, DAX 40, Ámsterdam, Milán, Zúrich, Estocolmo, Copenhague, Bruselas, Lisboa, Viena, Helsinki, Oslo y Madrid): StockAnalysis. Precio: Yahoo Finance. Actualización diaria automática.<br><br><b>Cómo leerlo.</b> LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso salvo donde se indica consenso. Rombos = resultados (en Europa, fin de periodo).<br><br><b>Interacción.</b> Arrastra sobre el gráfico para medir un tramo; Esc quita la selección. Pulsa una serie de la leyenda para resaltarla sin zoom. Favoritos, recientes y notas se guardan solo en este navegador.</p></aside>
+<p id="sources"><b>Fuentes.</b> EE. UU.: SEC EDGAR. Europa (IBEX 35, FTSE 100, CAC 40, DAX 40, Ámsterdam, Milán, Zúrich, Estocolmo, Copenhague, Bruselas, Lisboa, Viena, Helsinki, Oslo y Madrid): StockAnalysis. Precio: Yahoo Finance. Actualización diaria automática.<br><br><b>Cómo leerlo.</b> LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso salvo donde se indica consenso. Rombos = resultados (en Europa, fin de periodo).<br><br><b>Interacción.</b> Arrastra sobre el gráfico para medir un tramo; Esc quita la selección. Pulsa una serie de la leyenda para resaltarla sin zoom. En cada plantilla puedes cambiar el tipo de gráfico —barras, líneas, área, apiladas donde suman, escalón o puntos— y se recuerda por plantilla. Favoritos, recientes y notas se guardan solo en este navegador.</p></aside>
 <main>
 <div id="chartcol">
 <div id="alertbanner" hidden></div>
@@ -262,4 +271,4 @@ body.presentacion #exitpresent{display:inline-block}
 <aside id="info"><h2>COMPAÑÍA <button id="infotoggle" type="button">Ocultar</button></h2><div id="infobody"><div id="desc"></div><div id="inforows"></div></div></aside>
 </main>
 </div>
-<script src="app.js?v=20261224-equivalentes"></script></body></html>
+<script src="app.js?v=20261224-tipos-grafico"></script></body></html>

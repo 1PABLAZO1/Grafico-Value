@@ -5,7 +5,24 @@ let INDEX=[],A=null,B=null,TAB="Chart",RANGE="ALL",FOCUS=null,PANELS=[],HOVER=nu
 const CACHE={},LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 let RANK_SORT="score";
 const BAR_TABS=["P&L","Cash Flow","Balance","Deuda","Retorno al accionista","Por acción"];
-const chartType=()=>LS.get("gv-charttype","bar")==="line"?"line":"bar";
+// Tipo de gráfico elegible en cada plantilla gráfica y recordado por
+// plantilla. Apiladas solo donde hay componentes que suman de verdad
+// (pasivos+patrimonio, corto+largo plazo, dividendos+recompras).
+const GRAPH_TABS=["Chart","PER vs Chart","P&L","Cash Flow","Margen EBIT","PER","Valoración","Balance","Deuda","Retornos","Acciones en circulación","Retorno al accionista","Por acción"];
+const CHART_TYPES=[["bar","▦ Barras"],["line","╱ Líneas"],["area","◢ Área"],["stack","▦ Apiladas"],["step","⌐ Escalón"],["points","• Puntos"]];
+const STACK_TABS=["Balance","Deuda","Retorno al accionista"];
+const DEFAULT_TYPE={"P&L":"bar","Cash Flow":"bar","Balance":"bar","Deuda":"bar","Retorno al accionista":"bar","Por acción":"bar","Margen EBIT":"area"};
+const chartTypesFor=(tab=TAB)=>CHART_TYPES.filter(([k])=>k!=="stack"||STACK_TABS.includes(tab));
+function chartType(tab=TAB){
+  const saved=LS.get("gv-charttypes",{})||{};
+  let t=saved[tab];
+  // Migración: el antiguo selector global barras/líneas sigue valiendo
+  // como punto de partida en las plantillas que lo tenían.
+  if(!t&&BAR_TABS.includes(tab))t=LS.get("gv-charttype",null);
+  if(!chartTypesFor(tab).some(([k])=>k===t))t=DEFAULT_TYPE[tab]||"line";
+  return t;
+}
+function setChartType(t){const m=LS.get("gv-charttypes",{})||{};m[TAB]=t;LS.set("gv-charttypes",m)}
 const showDD=()=>LS.get("gv-dd",true)!==false;
 const favs=()=>LS.get("gv-favs",[]),recents=()=>LS.get("gv-recents",[]);
 const TAB_GROUPS=[["Precio",["Chart","PER vs Chart"]],["Resultados",["P&L","Cash Flow","Margen EBIT","Segmentos"]],["Valoración",["PER","Valoración"]],["Balance y deuda",["Balance","Deuda","Retornos","Acciones en circulación"]],["Retorno",["Retorno al accionista","Por acción"]],["Herramientas",["Tabla","Calendario resultados","Ranking calidad"]]];
@@ -297,6 +314,16 @@ function buildPanels(){
   // explica en la nota de la plantilla, no se dibuja como hueco.
   PANELS=P.map(p=>({...p,series:p.series.filter(x=>x.pts&&x.pts.length)}))
     .filter(p=>p.series.length);
+  // Componentes que suman: solo esos se apilan; el total o la serie de
+  // referencia se dibuja encima en línea (activos, retorno total…).
+  PANELS.forEach(p=>p.series.forEach(x=>{
+    x.stack=(TAB==="Balance"&&p.title==="Balance"&&/^(Liabilities|Total Equity)/.test(x.name))||
+      (TAB==="Deuda"&&p.title==="Corto frente a largo plazo"&&/^(Vence a corto plazo|Deuda a largo plazo)/.test(x.name))||
+      (TAB==="Retorno al accionista"&&p.title==="Importes devueltos (LTM)"&&/^(Dividendos pagados|Recompras) /.test(x.name))||
+      (TAB==="Retorno al accionista"&&p.title.startsWith("Rentabilidad por dividendo")&&/^(Rentabilidad dividendo %|Recompras netas %)/.test(x.name));
+    // En comparador se apila dentro de cada empresa, nunca entre empresas.
+    x.stackKey=B?x.name.split(" ").pop():"";
+  }));
   if(!PANELS.length)PANELS=[{title:TAB,series:[]}];
 }
 function rangeCut(){
@@ -577,7 +604,16 @@ function draw(){
     const scaleFor=list=>{
       let vals=[];list.forEach(s=>s._pts.forEach(p=>vals.push(p[1])));
       const log=list.some(s=>s.log);let mn=Math.min(...vals),mx=Math.max(...vals);
-      if(chartType()==="bar"&&list.some(s=>s.bar)){mn=Math.min(mn,0);mx=Math.max(mx,0)}
+      // Barras y apiladas parten de cero (salvo precio logarítmico) y la
+      // escala apilada debe caber la suma de componentes, no cada uno.
+      if((chartType()==="bar"||chartType()==="stack")&&!log){mn=Math.min(mn,0);mx=Math.max(mx,0)}
+      if(chartType()==="stack"){
+        const sums={};
+        list.filter(s=>s.stack).forEach(s=>s._pts.forEach(p=>{
+          const k=(s.stackKey||"")+"|"+p[0],a=sums[k]||(sums[k]=[0,0]);
+          if(p[1]>=0)a[0]+=p[1];else a[1]+=p[1]}));
+        Object.values(sums).forEach(([pos,neg])=>{mx=Math.max(mx,pos);mn=Math.min(mn,neg)});
+      }
       if(log){mn=Math.max(mn,0.01)}const pad=(mx-mn)*0.08||1;if(!log){mn-=pad;mx+=pad}
       return{mn,mx,log,fmt:list[0].fmt,
         Y:v=>log?bot-(bot-top)*(Math.log(Math.max(v,mn))-Math.log(mn))/(Math.log(mx)-Math.log(mn)):bot-(bot-top)*(v-mn)/(mx-mn)}};
@@ -608,31 +644,82 @@ function draw(){
       const tx=Math.min(right-18,Math.max(left,X(d.toISOString().slice(0,10))-14));x.fillText(lab,tx,bot+16)}
     panel._geom={left,right,top,bot,X,scOf,d0,d1};
     x.save();x.beginPath();x.rect(left,top,right-left,bot-top);x.clip();
-    const barSeries=panel.series.filter(s=>s.bar&&chartType()==="bar");
-    panel.series.forEach((s,si)=>{
+    // Tipo de gráfico de esta plantilla. Las referencias (High/Mediana/
+    // Low, Máx./Mín.) quedan siempre en línea discontinua y la banda de
+    // drawdown no cambia; el resto sigue el tipo elegido.
+    const type=chartType();
+    const drawable=panel.series.filter(s=>!s.hidden&&!REF.test(s.name));
+    const stackSeries=type==="stack"?drawable.filter(s=>s.stack):[];
+    const stackBase=new Map(),stackGroups=[...new Set(stackSeries.map(s=>s.stackKey||""))];
+    // Agrupar barras solo si las series comparten cadencia; en doble eje
+    // (precio diario frente a PER trimestral) van centradas en su fecha.
+    const lens=drawable.map(s=>s._pts.length);
+    const offsetBars=!panel.dual&&lens.length>1&&Math.min(...lens)>0.5*Math.max(...lens);
+    const stepOf=s=>{let step=26,prev=null;
+      for(const p of s._pts){const px=X(p[0]);if(prev!=null&&px>prev)step=Math.min(step,px-prev);prev=px}
+      return step};
+    const drawSeries=(s,si)=>{
       const col=s.col||COLORS[(PANELS.slice(0,pi).reduce((n,p)=>n+p.series.length,0)+si)%COLORS.length];s._col=col;
-      if(s.hidden)return;
-      const dimB=FOCUS&&s.name!==FOCUS;
-      if(s.bar&&chartType()==="bar"&&s._pts.length){
-        const scB=scOf(s),y0=scB.Y(0);
-        const xs=s._pts.map(p=>X(p[0]));
-        let step=26;for(let i=1;i<xs.length;i++){const d=xs[i]-xs[i-1];if(d>0)step=Math.min(step,d)}
-        const gi=barSeries.indexOf(s),gn=Math.max(1,barSeries.length);
-        const bw=Math.max(1.5,Math.min(16,(step*0.82)/gn));
-        x.fillStyle=col;x.globalAlpha=dimB?0.10:(FOCUS===s.name?0.95:0.78);
-        s._pts.forEach(p=>{const px=X(p[0])+(gi-(gn-1)/2)*bw,py=scB.Y(p[1]);
+      if(s.hidden||!s._pts.length)return;
+      const dim=FOCUS&&s.name!==FOCUS,sc=scOf(s);
+      const eff=REF.test(s.name)?"line":type;
+      if(eff==="bar"||(eff==="stack"&&!stackSeries.length)){
+        const y0=sc.log?bot:sc.Y(0),gn=offsetBars?drawable.length:1;
+        const bw=Math.max(0.8,Math.min(16,(stepOf(s)*0.82)/gn));
+        const off=offsetBars?(drawable.indexOf(s)-(gn-1)/2)*bw:0;
+        x.fillStyle=col;
+        x.globalAlpha=dim?0.10:(FOCUS===s.name?0.95:(panel.dual?0.62:0.78));
+        s._pts.forEach(p=>{const px=X(p[0])+off,py=sc.Y(p[1]);
           x.fillRect(px-bw/2,Math.min(py,y0),bw,Math.max(1,Math.abs(y0-py)))});
         x.globalAlpha=1;return;
       }
-      const dim=FOCUS&&s.name!==FOCUS;x.globalAlpha=dim?0.10:1;x.strokeStyle=col;x.lineWidth=FOCUS===s.name?2.4:1.2;
+      if(eff==="stack"&&s.stack){
+        const gn=Math.max(1,stackGroups.length);
+        const bw=Math.max(1.5,Math.min(22,(stepOf(s)*0.72)/gn));
+        const off=(stackGroups.indexOf(s.stackKey||"")-(gn-1)/2)*bw;
+        x.fillStyle=col;x.globalAlpha=dim?0.10:(FOCUS===s.name?0.95:0.82);
+        s._pts.forEach(p=>{
+          const k=(s.stackKey||"")+"|"+p[0],base=stackBase.get(k)||{pos:0,neg:0};
+          let from,to;
+          if(p[1]>=0){from=base.pos;to=base.pos+p[1];base.pos=to}
+          else{from=base.neg;to=base.neg+p[1];base.neg=to}
+          stackBase.set(k,base);
+          const px=X(p[0])+off,y1=sc.Y(from),y2=sc.Y(to);
+          x.fillRect(px-bw/2,Math.min(y1,y2),bw,Math.max(1,Math.abs(y2-y1)))});
+        x.globalAlpha=1;return;
+      }
+      // Línea, área, escalón y puntos; en modo apiladas, lo que no suma
+      // (total, ratios) se dibuja en línea sobre las barras.
+      const mode=eff==="stack"?"line":eff;
+      x.globalAlpha=dim?0.10:1;x.strokeStyle=col;x.fillStyle=col;
+      x.lineWidth=FOCUS===s.name?2.4:1.2;
       x.shadowColor=FOCUS===s.name?col:"transparent";x.shadowBlur=FOCUS===s.name?7:0;
-      x.beginPath();let started=false;
-      const sc=scOf(s);s._pts.forEach(p=>{const px=X(p[0]),py=sc.Y(p[1]);if(!started){x.moveTo(px,py);started=true}else x.lineTo(px,py)});
-      if(s.area&&s._pts.length){x.save();x.lineTo(X(s._pts[s._pts.length-1][0]),Y(Math.max(0,mn)));x.lineTo(X(s._pts[0][0]),Y(Math.max(0,mn)));x.closePath();
-        x.fillStyle=col;x.globalAlpha=dim?0.02:(FOCUS===s.name?0.20:0.11);x.fill();x.restore();x.globalAlpha=dim?0.10:1;
-        x.beginPath();s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);i?x.lineTo(px,py):x.moveTo(px,py)})}
-      x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);x.globalAlpha=1;x.shadowBlur=0;x.shadowColor="transparent";
-    });
+      if(mode==="points"){
+        const r=s._pts.length>300?1.4:(FOCUS===s.name?3:2.3);
+        x.globalAlpha=dim?0.15:0.9;
+        s._pts.forEach(p=>{x.beginPath();x.arc(X(p[0]),sc.Y(p[1]),r,0,7);x.fill()});
+        x.globalAlpha=1;x.shadowBlur=0;x.shadowColor="transparent";return;
+      }
+      const path=()=>{x.beginPath();let prevY=null;
+        s._pts.forEach((p,i)=>{const px=X(p[0]),py=sc.Y(p[1]);
+          if(!i)x.moveTo(px,py);
+          else if(mode==="step"){x.lineTo(px,prevY);x.lineTo(px,py)}
+          else x.lineTo(px,py);
+          prevY=py})};
+      if(mode==="area"){
+        const baseY=sc.log?bot:sc.Y(Math.max(sc.mn,Math.min(sc.mx,0)));
+        path();x.lineTo(X(s._pts[s._pts.length-1][0]),baseY);
+        x.lineTo(X(s._pts[0][0]),baseY);x.closePath();
+        x.save();x.globalAlpha=dim?0.02:(FOCUS===s.name?0.22:0.13);x.fill();x.restore();
+        x.globalAlpha=dim?0.10:1;path();
+      }else path();
+      x.setLineDash(s.dash?[5,4]:[]);x.stroke();x.setLineDash([]);
+      x.globalAlpha=1;x.shadowBlur=0;x.shadowColor="transparent";
+    };
+    // Apiladas primero para que el total en línea quede encima.
+    const order=panel.series.map((s,si)=>[s,si])
+      .sort((a,b)=>((type==="stack"&&b[0].stack?1:0)-(type==="stack"&&a[0].stack?1:0)));
+    order.forEach(([s,si])=>drawSeries(s,si));
     // Banda de drawdown integrada en el mismo panel (Chart unificado).
     panel.series.filter(s=>s.ddband&&s._pts.length).forEach((s,di)=>{
       const bandH=(bot-top)*0.20,bandTop=bot-bandH;
@@ -660,12 +747,18 @@ function draw(){
 function renderLegend(){
   const el=$("legend");el.innerHTML="";
   if(FOCUS){const b=document.createElement("button");b.textContent="Ver todo";b.className="tbtn";b.onclick=()=>{FOCUS=null;draw()};el.appendChild(b)}
-  if(BAR_TABS.includes(TAB)){
-    const b=document.createElement("button");b.className="tbtn";
-    b.textContent=chartType()==="bar"?"▦ Barras":"╱ Líneas";
-    b.title="Cambiar entre barras y líneas (se recuerda)";
-    b.onclick=()=>{LS.set("gv-charttype",chartType()==="bar"?"line":"bar");draw()};
-    el.appendChild(b);
+  if(GRAPH_TABS.includes(TAB)){
+    const wrap=document.createElement("div");wrap.className="charttype";
+    wrap.setAttribute("role","group");wrap.setAttribute("aria-label","Tipo de gráfico de esta plantilla");
+    const lab=document.createElement("span");lab.textContent="Gráfico";wrap.appendChild(lab);
+    chartTypesFor().forEach(([k,n])=>{
+      const b=document.createElement("button");b.className="tbtn"+(chartType()===k?" on":"");
+      b.textContent=n;b.setAttribute("aria-pressed",chartType()===k?"true":"false");
+      b.title=k==="stack"?"Apila solo los componentes que suman; el total va en línea. Se recuerda en esta plantilla."
+        :"Ver esta plantilla en "+n.slice(2).toLowerCase()+" (se recuerda en esta plantilla)";
+      b.onclick=()=>{setChartType(k);draw()};
+      wrap.appendChild(b)});
+    el.appendChild(wrap);
   }
   if(TAB==="Chart"){
     const b=document.createElement("button");b.className="tbtn";
