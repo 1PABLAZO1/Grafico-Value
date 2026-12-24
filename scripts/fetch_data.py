@@ -36,7 +36,11 @@ def sp500_tickers():
         print("Wikipedia S&P500 falló:", e, file=sys.stderr)
     return FALLBACK
 
-EXTRA_US = ['ARM', 'GFS', 'MDB', 'PDD', 'RBLX', 'SPOT', 'SHOP', 'TEAM', 'TTD', 'ZS', 'SNOW', 'NET', 'HUBS', 'MELI']  # Nasdaq-100 y grandes fuera del S&P 500
+EXTRA_US = ['ARM', 'GFS', 'MDB', 'PDD', 'RBLX', 'SPOT', 'SHOP', 'TEAM', 'TTD', 'ZS', 'SNOW', 'NET', 'HUBS', 'MELI',
+  # Grandes cotizadas en EE. UU. fuera del S&P 500 (verificadas con datos SEC + precio)
+  'COIN', 'HOOD', 'RDDT', 'DKNG', 'RIVN', 'SOFI', 'AFRM', 'MSTR', 'DDOG', 'WDAY', 'TOST', 'DUOL']
+  # Nota: ADR/extranjeras en EE. UU. (BABA, TSM, NVO…) se probaron el 23 dic 2026 y
+  # SEC no trae sus fundamentales en us-gaap (solo balance o nada): fuera, sin inventar.
 
 FALLBACK = """AAPL MSFT NVDA AMZN GOOGL META BRK-B AVGO TSLA JPM LLY V MA UNH XOM COST HD PG JNJ ABBV NFLX CRM ORCL WMT BAC KO PEP MRK CVX ACN CSCO MCD ABT AMD LIN TMUS IBM GE CAT TXN QCOM AMGN HON UNP LOW INTU AMAT BKNG ISRG GS MS BLK SCHW ADP MDT SYK GILD REGN LRCX PANW KLAC SNPS CDNS MAR CTAS ADSK PAYX ORLY ROST FAST EA DD NKE DIS BA MMM INTC F GM T VZ PFE C WFC AXP SBUX UBER ABNB PYPL SQ SHOP MELI FDS SPGI MCO ICE CME NDAQ TGT DG DLTR YUM CMG LULU MAR HLT DAL UAL LUV FDX UPS DE MMM EMR ETN ITW GD LMT RTX NOC BA HON MMM""".split()
 
@@ -435,6 +439,150 @@ EU_COMPANIES = [  # (ticker, nombre, mercado, bolsa StockAnalysis, símbolo Stoc
     ('FORTUM.HE', 'Fortum', 'Helsinki', 'hel', 'FORTUM'),
     ('TEL.OL', 'Telenor', 'Oslo', 'osl', 'TEL'),
     ('MOWI.OL', 'Mowi', 'Oslo', 'osl', 'MOWI'),
+    # Ampliación 23 dic 2026: más Europa (verificada empresa a empresa al generarla)
+    ('VIS.MC', 'Viscofan', 'Madrid', 'bme', 'VIS'),
+    ('ALM.MC', 'Almirall', 'Madrid', 'bme', 'ALM'),
+    ('CIE.MC', 'CIE Automotive', 'Madrid', 'bme', 'CIE'),
+    ('VID.MC', 'Vidrala', 'Madrid', 'bme', 'VID'),
+    ('PHM.MC', 'PharmaMar', 'Madrid', 'bme', 'PHM'),
+    ('TRE.MC', 'Técnicas Reunidas', 'Madrid', 'bme', 'TRE'),
+    ('CAF.MC', 'CAF', 'Madrid', 'bme', 'CAF'),
+    ('A3M.MC', 'Atresmedia', 'Madrid', 'bme', 'A3M'),
+    ('FAE.MC', 'Faes Farma', 'Madrid', 'bme', 'FAE'),
+    ('DOM.MC', 'Global Dominion', 'Madrid', 'bme', 'DOM'),
+    ('BESI.AS', 'BE Semiconductor', 'Ámsterdam', 'ams', 'BESI'),
+    ('RAND.AS', 'Randstad', 'Ámsterdam', 'ams', 'RAND'),
+    ('AKZA.AS', 'AkzoNobel', 'Ámsterdam', 'ams', 'AKZA'),
+    ('NN.AS', 'NN Group', 'Ámsterdam', 'ams', 'NN'),
+    ('ABN.AS', 'ABN AMRO', 'Ámsterdam', 'ams', 'ABN'),
+    ('KPN.AS', 'KPN', 'Ámsterdam', 'ams', 'KPN'),
+    ('DSFIR.AS', 'DSM-Firmenich', 'Ámsterdam', 'ams', 'DSFIR'),
+    ('VPK.AS', 'Vopak', 'Ámsterdam', 'ams', 'VPK'),
+    ('LIGHT.AS', 'Signify', 'Ámsterdam', 'ams', 'LIGHT'),
+    ('SBMO.AS', 'SBM Offshore', 'Ámsterdam', 'ams', 'SBMO'),
+    ('STLAM.MI', 'Stellantis', 'Milán', 'bit', 'STLAM'),
+    ('MB.MI', 'Mediobanca', 'Milán', 'bit', 'MB'),
+    ('BMPS.MI', 'Monte dei Paschi', 'Milán', 'bit', 'BMPS'),
+    ('BAMI.MI', 'Banco BPM', 'Milán', 'bit', 'BAMI'),
+    ('FBK.MI', 'FinecoBank', 'Milán', 'bit', 'FBK'),
+    ('PST.MI', 'Poste Italiane', 'Milán', 'bit', 'PST'),
+    ('TRN.MI', 'Terna', 'Milán', 'bit', 'TRN'),
+    ('SRG.MI', 'Snam', 'Milán', 'bit', 'SRG'),
+    ('A2A.MI', 'A2A', 'Milán', 'bit', 'A2A'),
+    ('DIA.MI', 'Diasorin', 'Milán', 'bit', 'DIA'),
+    ('CPR.MI', 'Campari', 'Milán', 'bit', 'CPR'),
+    ('AMP.MI', 'Amplifon', 'Milán', 'bit', 'AMP'),
+    ('PIRC.MI', 'Pirelli', 'Milán', 'bit', 'PIRC'),
+    ('AZM.MI', 'Azimut', 'Milán', 'bit', 'AZM'),
+    ('HOLN.SW', 'Holcim', 'Zúrich', 'swx', 'HOLN'),
+    ('SIKA.SW', 'Sika', 'Zúrich', 'swx', 'SIKA'),
+    ('LOGN.SW', 'Logitech', 'Zúrich', 'swx', 'LOGN'),
+    ('SCMN.SW', 'Swisscom', 'Zúrich', 'swx', 'SCMN'),
+    ('SLHN.SW', 'Swiss Life', 'Zúrich', 'swx', 'SLHN'),
+    ('BAER.SW', 'Julius Baer', 'Zúrich', 'swx', 'BAER'),
+    ('PGHN.SW', 'Partners Group', 'Zúrich', 'swx', 'PGHN'),
+    ('SOON.SW', 'Sonova', 'Zúrich', 'swx', 'SOON'),
+    ('ALC.SW', 'Alcon', 'Zúrich', 'swx', 'ALC'),
+    ('KNIN.SW', 'Kuehne+Nagel', 'Zúrich', 'swx', 'KNIN'),
+    ('NOKIA.HE', 'Nokia', 'Helsinki', 'hel', 'NOKIA'),
+    ('NESTE.HE', 'Neste', 'Helsinki', 'hel', 'NESTE'),
+    ('SAMPO.HE', 'Sampo', 'Helsinki', 'hel', 'SAMPO'),
+    ('UPM.HE', 'UPM', 'Helsinki', 'hel', 'UPM'),
+    ('STERV.HE', 'Stora Enso', 'Helsinki', 'hel', 'STERV'),
+    ('METSO.HE', 'Metso', 'Helsinki', 'hel', 'METSO'),
+    ('ELISA.HE', 'Elisa', 'Helsinki', 'hel', 'ELISA'),
+    ('EQNR.OL', 'Equinor', 'Oslo', 'osl', 'EQNR'),
+    ('DNB.OL', 'DNB Bank', 'Oslo', 'osl', 'DNB'),
+    ('AKRBP.OL', 'Aker BP', 'Oslo', 'osl', 'AKRBP'),
+    ('YAR.OL', 'Yara', 'Oslo', 'osl', 'YAR'),
+    ('NHY.OL', 'Norsk Hydro', 'Oslo', 'osl', 'NHY'),
+    ('ORK.OL', 'Orkla', 'Oslo', 'osl', 'ORK'),
+    ('GJF.OL', 'Gjensidige', 'Oslo', 'osl', 'GJF'),
+    ('TOM.OL', 'Tomra', 'Oslo', 'osl', 'TOM'),
+    ('VOLV-B.ST', 'Volvo', 'Estocolmo', 'sto', 'VOLV.B'),
+    ('ERIC-B.ST', 'Ericsson', 'Estocolmo', 'sto', 'ERIC.B'),
+    ('ATCO-A.ST', 'Atlas Copco', 'Estocolmo', 'sto', 'ATCO.A'),
+    ('SEB-A.ST', 'SEB', 'Estocolmo', 'sto', 'SEB.A'),
+    ('SWED-A.ST', 'Swedbank', 'Estocolmo', 'sto', 'SWED.A'),
+    ('SHB-A.ST', 'Handelsbanken', 'Estocolmo', 'sto', 'SHB.A'),
+    ('HM-B.ST', 'H&M', 'Estocolmo', 'sto', 'HM.B'),
+    ('SAND.ST', 'Sandvik', 'Estocolmo', 'sto', 'SAND'),
+    ('ALFA.ST', 'Alfa Laval', 'Estocolmo', 'sto', 'ALFA'),
+    ('EPI-A.ST', 'Epiroc', 'Estocolmo', 'sto', 'EPI.A'),
+    ('HEXA-B.ST', 'Hexagon', 'Estocolmo', 'sto', 'HEXA.B'),
+    ('EVO.ST', 'Evolution', 'Estocolmo', 'sto', 'EVO'),
+    ('ASSA-B.ST', 'Assa Abloy', 'Estocolmo', 'sto', 'ASSA.B'),
+    ('SKF-B.ST', 'SKF', 'Estocolmo', 'sto', 'SKF.B'),
+    ('BOL.ST', 'Boliden', 'Estocolmo', 'sto', 'BOL'),
+    ('SCA-B.ST', 'SCA', 'Estocolmo', 'sto', 'SCA.B'),
+    ('ESSITY-B.ST', 'Essity', 'Estocolmo', 'sto', 'ESSITY.B'),
+    ('TEL2-B.ST', 'Tele2', 'Estocolmo', 'sto', 'TEL2.B'),
+    ('NOVO-B.CO', 'Novo Nordisk', 'Copenhague', 'cph', 'NOVO.B'),
+    ('MAERSK-B.CO', 'Maersk', 'Copenhague', 'cph', 'MAERSK.B'),
+    ('DSV.CO', 'DSV', 'Copenhague', 'cph', 'DSV'),
+    ('VWS.CO', 'Vestas', 'Copenhague', 'cph', 'VWS'),
+    ('ORSTED.CO', 'Ørsted', 'Copenhague', 'cph', 'ORSTED'),
+    ('COLO-B.CO', 'Coloplast', 'Copenhague', 'cph', 'COLO.B'),
+    ('GMAB.CO', 'Genmab', 'Copenhague', 'cph', 'GMAB'),
+    ('PNDORA.CO', 'Pandora', 'Copenhague', 'cph', 'PNDORA'),
+    ('CARL-B.CO', 'Carlsberg', 'Copenhague', 'cph', 'CARL.B'),
+    ('DANSKE.CO', 'Danske Bank', 'Copenhague', 'cph', 'DANSKE'),
+    ('TRYG.CO', 'Tryg', 'Copenhague', 'cph', 'TRYG'),
+    ('DEMANT.CO', 'Demant', 'Copenhague', 'cph', 'DEMANT'),
+    ('ISS.CO', 'ISS', 'Copenhague', 'cph', 'ISS'),
+    ('ABI.BR', 'AB InBev', 'Bruselas', 'ebr', 'ABI'),
+    ('KBC.BR', 'KBC', 'Bruselas', 'ebr', 'KBC'),
+    ('UCB.BR', 'UCB', 'Bruselas', 'ebr', 'UCB'),
+    ('SOLB.BR', 'Solvay', 'Bruselas', 'ebr', 'SOLB'),
+    ('AGS.BR', 'Ageas', 'Bruselas', 'ebr', 'AGS'),
+    ('PROX.BR', 'Proximus', 'Bruselas', 'ebr', 'PROX'),
+    ('UMI.BR', 'Umicore', 'Bruselas', 'ebr', 'UMI'),
+    ('ACKB.BR', 'Ackermans & van Haaren', 'Bruselas', 'ebr', 'ACKB'),
+    ('GBLB.BR', 'GBL', 'Bruselas', 'ebr', 'GBLB'),
+    ('COLR.BR', 'Colruyt', 'Bruselas', 'ebr', 'COLR'),
+    ('EDP.LS', 'EDP', 'Lisboa', 'eli', 'EDP'),
+    ('GALP.LS', 'Galp', 'Lisboa', 'eli', 'GALP'),
+    ('JMT.LS', 'Jerónimo Martins', 'Lisboa', 'eli', 'JMT'),
+    ('BCP.LS', 'Millennium bcp', 'Lisboa', 'eli', 'BCP'),
+    ('NOS.LS', 'NOS', 'Lisboa', 'eli', 'NOS'),
+    ('SON.LS', 'Sonae', 'Lisboa', 'eli', 'SON'),
+    ('EBS.VI', 'Erste Group', 'Viena', 'vie', 'EBS'),
+    ('RBI.VI', 'Raiffeisen Bank', 'Viena', 'vie', 'RBI'),
+    ('OMV.VI', 'OMV', 'Viena', 'vie', 'OMV'),
+    ('VOE.VI', 'voestalpine', 'Viena', 'vie', 'VOE'),
+    ('ANDR.VI', 'Andritz', 'Viena', 'vie', 'ANDR'),
+    ('WIE.VI', 'Wienerberger', 'Viena', 'vie', 'WIE'),
+    ('VER.VI', 'Verbund', 'Viena', 'vie', 'VER'),
+    ('POST.VI', 'Österreichische Post', 'Viena', 'vie', 'POST'),
+    ('GTT.PA', 'GTT', 'París', 'epa', 'GTT'),
+    ('VK.PA', 'Vallourec', 'París', 'epa', 'VK'),
+    ('P911.DE', 'Porsche AG', 'Fráncfort', 'etr', 'P911'),
+    ('ENR.DE', 'Siemens Energy', 'Fráncfort', 'etr', 'ENR'),
+    ('RHM.DE', 'Rheinmetall', 'Fráncfort', 'etr', 'RHM'),
+    ('SHL.DE', 'Siemens Healthineers', 'Fráncfort', 'etr', 'SHL'),
+    ('DHL.DE', 'DHL Group', 'Fráncfort', 'etr', 'DHL'),
+    ('AIXA.DE', 'Aixtron', 'Fráncfort', 'etr', 'AIXA'),
+    ('IMB.L', 'Imperial Brands', 'Londres', 'lon', 'IMB'),
+    ('VOD.L', 'Vodafone', 'Londres', 'lon', 'VOD'),
+    ('NWG.L', 'NatWest', 'Londres', 'lon', 'NWG'),
+    ('STAN.L', 'Standard Chartered', 'Londres', 'lon', 'STAN'),
+    ('PRU.L', 'Prudential', 'Londres', 'lon', 'PRU'),
+    ('AV.L', 'Aviva', 'Londres', 'lon', 'AV'),
+    ('LGEN.L', 'Legal & General', 'Londres', 'lon', 'LGEN'),
+    ('ANTO.L', 'Antofagasta', 'Londres', 'lon', 'ANTO'),
+    ('GLEN.L', 'Glencore', 'Londres', 'lon', 'GLEN'),
+    ('FRES.L', 'Fresnillo', 'Londres', 'lon', 'FRES'),
+    ('SBRY.L', "Sainsbury's", 'Londres', 'lon', 'SBRY'),
+    ('TSCO.L', 'Tesco', 'Londres', 'lon', 'TSCO'),
+    ('MKS.L', 'Marks & Spencer', 'Londres', 'lon', 'MKS'),
+    ('NXT.L', 'Next', 'Londres', 'lon', 'NXT'),
+    ('IHG.L', 'IHG Hotels', 'Londres', 'lon', 'IHG'),
+    ('CPG.L', 'Compass Group', 'Londres', 'lon', 'CPG'),
+    ('EXPN.L', 'Experian', 'Londres', 'lon', 'EXPN'),
+    ('HLMA.L', 'Halma', 'Londres', 'lon', 'HLMA'),
+    ('DCC.L', 'DCC', 'Londres', 'lon', 'DCC'),
+    ('WEIR.L', 'Weir Group', 'Londres', 'lon', 'WEIR'),
+    ('BA.L', 'BAE Systems', 'Londres', 'lon', 'BA'),
 ]
 
 
@@ -762,28 +910,70 @@ def generate_europe(only=None):
     Si una empresa falla y ya tenía JSON, se conserva el anterior."""
     todo = [eu for eu in EU_COMPANIES if only is None or eu[0] in only]
     (DATA / "companies").mkdir(parents=True, exist_ok=True)
-    entries, all_stats = {}, {}
+    entries, all_stats, payloads = {}, {}, {}
     def work(eu):
         try:
             payload, stats = build_european(eu)
             (DATA / "companies" / f"{eu[0]}.json").write_text(
                 json.dumps(payload, separators=(",", ":")))
-            return eu, european_index_entry(eu, payload), stats, ""
+            return eu, european_index_entry(eu, payload), stats, "", payload
         except Exception as e:
             old = DATA / "companies" / f"{eu[0]}.json"
             if old.exists():
                 try:
                     payload = json.loads(old.read_text())
-                    return eu, european_index_entry(eu, payload), None, f"conservado anterior ({e})"
+                    return eu, european_index_entry(eu, payload), None, f"conservado anterior ({e})", payload
                 except Exception:
                     pass
-            return eu, None, None, str(e)
+            return eu, None, None, str(e), None
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for i, (eu, entry, stats, err) in enumerate(pool.map(work, todo)):
+        for i, (eu, entry, stats, err, payload) in enumerate(pool.map(work, todo)):
             if entry: entries[eu[0]] = entry
             if stats: all_stats[eu[0]] = stats
+            if payload: payloads[eu[0]] = payload
             print(f"[EU {i + 1}/{len(todo)}] {eu[0]} {'ok' if stats else err}")
-    return entries, all_stats
+    return entries, all_stats, payloads
+
+
+def _last_val(arr):
+    for v in reversed(arr or []):
+        if v is not None: return v
+    return None
+
+def write_sector_medians(payloads):
+    """Medianas por sector (PER, margen EBIT, ROIC) desde las empresas del
+    índice generadas en esta pasada; data/sectors.json para la comparación
+    sectorial de la web. Solo con muestra suficiente; nada estimado."""
+    import statistics
+    by = {}
+    for c in payloads:
+        sector = (c.get("profile") or {}).get("sector")
+        if not sector: continue
+        s = c.get("series") or {}
+        rev, ebit, debt, equity, eps = (_last_val(s.get(k)) for k in
+                                        ("rev", "ebit", "debt", "equity", "eps"))
+        price_fin = c.get("price_fin") or c.get("price") or []
+        price = price_fin[-1][1] if price_fin else None
+        per = price / eps if price and eps and eps > 0 and price / eps <= 150 else None
+        margin = 100 * ebit / rev if rev and ebit is not None else None
+        roic = (100 * ebit / ((debt or 0) + (equity or 0))
+                if ebit is not None and ((debt or 0) + (equity or 0)) else None)
+        d = by.setdefault(sector, {"per": [], "ebit_margin": [], "roic": [], "n": 0})
+        d["n"] += 1
+        for k, v in (("per", per), ("ebit_margin", margin), ("roic", roic)):
+            if v is not None: d[k].append(v)
+    sectors = {}
+    for sector, d in by.items():
+        if d["n"] < 5: continue
+        sectors[sector] = {"n": d["n"],
+            **{k: (round(statistics.median(d[k]), 2) if len(d[k]) >= 5 else None)
+               for k in ("per", "ebit_margin", "roic")}}
+    if sectors:
+        (DATA / "sectors.json").write_text(json.dumps(
+            {"updated": date.today().isoformat(), "sectors": sectors},
+            separators=(",", ":")))
+        print(f"Medianas sectoriales: {len(sectors)} sectores")
+    return sectors
 
 def merge_index(new_entries, replace_tickers=None):
     """Fusiona entradas en data/index.json sin perder las demás empresas."""
@@ -809,7 +999,7 @@ def main():
     requested = [t.strip().upper() for t in a.tickers.split(",") if t.strip()]
     eu_only = [t for t in requested if t in eu_tickers] or None
     if a.europe_only or (requested and eu_only and len(eu_only) == len(requested)):
-        entries, _ = generate_europe(set(eu_only) if eu_only else None)
+        entries, _, _payloads = generate_europe(set(eu_only) if eu_only else None)
         companies = merge_index(entries, replace_tickers=set(eu_only) if eu_only else eu_tickers)
         print(f"Total índice: {len(companies)} empresas ({len(entries)} europeas generadas)")
         return
@@ -821,7 +1011,7 @@ def main():
     if a.limit: tickers = tickers[:a.limit]
     mapping = {r["ticker"]: r for r in json.loads(get("https://www.sec.gov/files/company_tickers.json")).values()}
     DATA.mkdir(exist_ok=True); (DATA / "companies").mkdir(exist_ok=True)
-    index, ok = [], 0
+    index, ok, us_payloads = [], 0, []
     for i, t in enumerate(tickers):
         info = mapping.get(t) or mapping.get(t.replace("-", "."))
         if not info: print(f"[{i+1}/{len(tickers)}] {t}: sin CIK, salto"); continue
@@ -880,12 +1070,15 @@ def main():
                    "price": price_series(t), "updated": date.today().isoformat()}
         (DATA / "companies" / f"{t}.json").write_text(json.dumps(payload, separators=(",", ":")))
         index.append({"ticker": t, "name": info["title"], "market": "EE. UU.", "region": "us",
-                      "currency": "USD"}); ok += 1
+                      "currency": "USD"}); ok += 1; us_payloads.append(payload)
         print(f"[{i+1}/{len(tickers)}] {t} ok ({len(dates)} trimestres, {len(payload['price'])} precios)")
     entries = {c["ticker"]: c for c in index}
+    eu_payloads = {}
     if not a.us_only:
-        eu_entries, _ = generate_europe(set(eu_only) if eu_only else None)
+        eu_entries, _, eu_payloads = generate_europe(set(eu_only) if eu_only else None)
         entries.update(eu_entries)
+    if not requested and not a.limit and not a.us_only:
+        write_sector_medians(us_payloads + list(eu_payloads.values()))
     if requested or a.limit:
         # Generación parcial: fusionar sin perder el resto del índice.
         companies = merge_index(entries)

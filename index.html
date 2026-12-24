@@ -1,6 +1,6 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Grafico Value: gráficos fundamentales estilo terminal de 756 empresas de EE. UU. y Europa. Precio, PER histórico, P&L, cash flow, balance, deuda, valoración y retorno al accionista con datos de SEC EDGAR, StockAnalysis y Yahoo Finance.">
+<meta name="description" content="Grafico Value: gráficos fundamentales estilo terminal de 877 empresas de EE. UU. y Europa. Precio, PER histórico, P&L, cash flow, balance, deuda, valoración y retorno al accionista con datos de SEC EDGAR, StockAnalysis y Yahoo Finance.">
 <meta name="theme-color" content="#05070a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2305070a'/%3E%3Cpolyline points='4,24 11,15 16,19 23,8 28,11' fill='none' stroke='%232f7cf6' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>Grafico Value · Gráficos fundamentales de empresas</title>
@@ -199,6 +199,39 @@ td:first-child{color:var(--mut);font-weight:600}
  .tip-value{font-size:13px}.tip-rows.wide{grid-template-columns:1fr}
  #metrics{gap:12px}
 }
+
+/* ===== Resumen, semáforo, alertas, presentación, impresión ===== */
+#summary{border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:8px;background:var(--panel);padding:9px 12px;font-size:13px;line-height:1.55}
+#summary .slabel{display:block;font-size:9px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);margin-bottom:2px}
+#summary b{font-weight:750}
+#alertbanner{border:1px solid var(--warn);border-radius:8px;background:var(--panel2);padding:9px 12px;font-size:12.5px;line-height:1.55}
+#alertbanner b{color:var(--warn)}
+.qrow{display:flex;gap:8px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line);font-size:11.5px}
+.qrow:last-child{border-bottom:0}
+.qrow .qname{color:var(--mut);flex:1}
+.qrow .qval{font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.qrow .qverdict{color:var(--dim);font-size:10.5px;text-align:right}
+.alertform{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.alertform label{color:var(--mut);font-size:11px}
+.alertform input{width:76px;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:5px 7px;font-size:12px}
+.alertform button{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:5px 10px;cursor:pointer;font-size:11.5px;font-weight:650}
+.alertform button:hover{border-color:var(--acc)}
+body.presentacion #sidebar,body.presentacion .search,body.presentacion #notes,body.presentacion #coverage,body.presentacion #fav,body.presentacion #linkbtn,body.presentacion #csvbtn,body.presentacion #theme,body.presentacion #png,body.presentacion #pdfbtn{display:none}
+body.presentacion #info{display:none}
+body.presentacion main{padding:14px 18px}
+#exitpresent{display:none}
+body.presentacion #exitpresent{display:inline-block}
+@media print{
+ body{background:#fff;color:#111}
+ #topbar .search,#topbar .tbtn,#sidebar,#subbar .ranges,#coverage,#legend .tbtn,#alertbanner{display:none!important}
+ #topbar,#subbar{position:static;border-bottom:1px solid #ccc;background:#fff}
+ #layout{display:block}main{display:block;padding:10px}
+ #info{width:100%;max-height:none;position:static;border:1px solid #ccc;margin-top:10px;background:#fff}
+ #summary,#chartwrap{border:1px solid #ccc;background:#fff}
+ #notes textarea{border:1px solid #ccc;height:auto}
+ .desc,.irow span,.qrow .qname,.note{color:#333}
+ a{color:#111}
+}
 </style></head><body>
 <header id="topbar">
 <div id="brand"><span class="mark"><svg width="16" height="16" viewBox="0 0 32 32" aria-hidden="true"><polyline points="3,25 11,15 16,19 23,7 29,11" fill="none" stroke="#2f7cf6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><span class="word">Grafico<em>Value</em></span><span class="tag">Terminal fundamental</span></span></div>
@@ -210,19 +243,23 @@ td:first-child{color:var(--mut);font-weight:600}
 <button class="tbtn" id="csvbtn" title="Descargar la tabla en CSV">CSV</button>
 <button class="tbtn" id="theme" title="Cambiar entre modo claro y oscuro">☀ Claro</button>
 <button class="tbtn" id="png" title="Descargar el gráfico como imagen PNG">PNG</button>
+<button class="tbtn" id="pdfbtn" title="Imprimir informe de la empresa en PDF">PDF</button>
+<button class="tbtn" id="shareview" title="Copiar enlace en modo presentación, vista limpia sin menús">Vista limpia</button>
 <button class="tbtn" id="fs" title="Ver el gráfico en pantalla completa">Presentación</button>
 <span id="coverage"></span>
 </header>
 <div id="subbar"><nav class="ranges" id="ranges" aria-label="Rango temporal"></nav><div id="metrics"></div></div>
 <div id="layout">
 <aside id="sidebar"><h2>PLANTILLAS</h2><nav id="tabs" aria-label="Plantillas de análisis"></nav>
-<p id="sources"><b>Fuentes.</b> EE. UU.: SEC EDGAR. Europa (IBEX 35, FTSE 100, CAC 40, DAX 40 y grandes europeas): StockAnalysis. Precio: Yahoo Finance. Actualización diaria automática.<br><br><b>Cómo leerlo.</b> LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso salvo donde se indica consenso. Rombos = resultados (en Europa, fin de periodo).<br><br><b>Interacción.</b> Arrastra sobre el gráfico para medir un tramo; Esc quita la selección. Pulsa una serie de la leyenda para resaltarla sin zoom. Favoritos, recientes y notas se guardan solo en este navegador.</p></aside>
+<p id="sources"><b>Fuentes.</b> EE. UU.: SEC EDGAR. Europa (IBEX 35, FTSE 100, CAC 40, DAX 40, Ámsterdam, Milán, Zúrich, Estocolmo, Copenhague, Bruselas, Lisboa, Viena, Helsinki, Oslo y Madrid): StockAnalysis. Precio: Yahoo Finance. Actualización diaria automática.<br><br><b>Cómo leerlo.</b> LTM = últimos 12 meses. PER trailing, no NTM; el «forward» es aproximación sin consenso salvo donde se indica consenso. Rombos = resultados (en Europa, fin de periodo).<br><br><b>Interacción.</b> Arrastra sobre el gráfico para medir un tramo; Esc quita la selección. Pulsa una serie de la leyenda para resaltarla sin zoom. Favoritos, recientes y notas se guardan solo en este navegador.</p></aside>
 <main>
 <div id="chartcol">
+<div id="alertbanner" hidden></div>
+<div id="summary"></div>
 <div id="notes"></div>
 <div id="chartwrap"><div id="legend"></div><div id="perinfo"></div><canvas id="cv" height="520"></canvas><div id="tip"></div><div id="extra"></div></div>
 </div>
 <aside id="info"><h2>COMPAÑÍA <button id="infotoggle" type="button">Ocultar</button></h2><div id="infobody"><div id="desc"></div><div id="inforows"></div></div></aside>
 </main>
 </div>
-<script src="app.js?v=20261223-singuiones"></script></body></html>
+<script src="app.js?v=20261223-experto2"></script></body></html>
